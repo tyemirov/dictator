@@ -144,10 +144,20 @@ class ReleaseContractTests(unittest.TestCase):
                         self.assertEqual(completed.returncode == 0, status == 0, completed.stdout)
                         self.assertEqual(
                             json.loads(completed.stdout.splitlines()[0]),
-                            [f"app-{target}", "--app-root", str(application_root.resolve())],
+                            [target, "--app-root", str(application_root.resolve())],
                         )
                         if status:
                             self.assertIn("Error 17", completed.stdout)
+
+    def test_gateway_uses_the_computercat_service_account_and_preserves_tutosh_elevation(self):
+        manifest_path = self.repository_root / ".mprlab/deploy/resources.yml"
+        manifest = yaml.safe_load(manifest_path.read_text())["mprlab_resources"]
+        self.assertEqual(manifest["release"]["scheme"], "calver")
+        access = manifest["targets"]["access"]["hosts"]
+        self.assertEqual(access, [{"host": "tutosh", "elevation_password": {"input": "deploy-sudo-password-tutosh"}}])
+        inputs = {item["variable"] for item in manifest["environment"]["private_inputs"]}
+        self.assertNotIn("DEPLOY_SUDO_PASSWORD_COMPUTERCAT", inputs)
+        self.assertIn("DEPLOY_SUDO_PASSWORD_TUTOSH", inputs)
 
     def test_obsolete_application_lifecycle_is_absent(self):
         for relative_path in self.obsolete_lifecycle_paths:

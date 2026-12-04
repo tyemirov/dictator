@@ -83,4 +83,4 @@ proto-check:
 
 release publish deploy:
 	@application_root="$$(git rev-parse --show-toplevel)"; \
-	"$(MPRLAB_GATEWAY_EXECUTABLE)" "app-$@" --app-root "$${application_root}"
+	"$(MPRLAB_GATEWAY_EXECUTABLE)" "$@" --app-root "$${application_root}"

@@ -14,8 +14,6 @@ mprlab_resources:
               version: v1.12.0
     environment:
         private_inputs:
-            - id: deploy-sudo-password-computercat
-              variable: DEPLOY_SUDO_PASSWORD_COMPUTERCAT
             - id: deploy-sudo-password-tutosh
               variable: DEPLOY_SUDO_PASSWORD_TUTOSH
             - id: dictator-grpc-auth-token
@@ -115,13 +113,10 @@ mprlab_resources:
                 - artifact: go-sdk
                   id: go-sdk
     release:
-        scheme: semver
+        scheme: calver
     targets:
         access:
             hosts:
-                - elevation_password:
-                    input: deploy-sudo-password-computercat
-                  host: computercat-host
                 - elevation_password:
                     input: deploy-sudo-password-tutosh
                   host: tutosh
@@ -208,5 +203,19 @@ mprlab_resources:
                       hostname: dictator.mprlab.com
                       id: public-grpc
                       listener: https
+                      operations:
+                        - name: app-deploy
+                          polling:
+                            attempt_limit: 200
+                            increment: 1s
+                            initial: 1s
+                            maximum: 10s
+                            multiplier: 2
+                          timeouts:
+                            completion: 30m
+                            readiness: 5m
+                            request: 30s
+                            shutdown: 30s
+                            startup: 1m
                       tls:
                         mode: automatic
