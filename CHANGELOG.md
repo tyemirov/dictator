@@ -14,6 +14,7 @@
 - Changed synchronous diarization to return a typed job-required gRPC status before the hosted proxy deadline.
 
 ### Testing 🧪
+- Ran the full unit suite with `make test` in GitHub Actions for every pull request and every push to `master`. Release tag tests still run `make ci`.
 - Added coverage for Silero SSML routing, client request plumbing, and gRPC text-format mapping.
 - Added black-box release-contract coverage for the repository-owned entrypoints, container artifact preparation, and publication wiring.
 - Added a hosted gRPC route probe and job-only diarization client coverage.
