@@ -1,0 +1,48 @@
+# Runs the full unit suite for every pull request and every push to master.
+# The final full CI gate stays `make ci`. `make deploy` owns release, publication, and deployment.
+name: Unit tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit-tests:
+    name: make test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PIP_NO_CACHE_DIR: "1"
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: sdk/go/dictatorspeechv1/go.mod
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.8.0+cpu" "torchaudio==2.8.0+cpu"
+          python -m pip install -r requirements.txt
+
+      - name: Run the unit suite
+        run: make test
