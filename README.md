@@ -92,8 +92,8 @@ The complete production lifecycle is:
 make release && make publish && make deploy
 ```
 
-Each target resolves the physical sibling gateway at exactly
-`../mprlab-gateway` and delegates to its selected-application lifecycle.
+Each target calls the installed `fwd` executable with the selected application root.
+Set `FWD_EXECUTABLE` to select its absolute path.
 Release runs Dictator CI and seals the exact Linux AMD64 GPU image. Publication
 publishes that sealed image without rebuilding. Deployment consumes the sealed
 publication receipt, reconciles only Dictator-owned resources, admits no
