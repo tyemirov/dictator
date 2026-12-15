@@ -135,7 +135,7 @@ class ReleaseContractTests(unittest.TestCase):
                         completed = subprocess.run(
                             ["make", "--no-print-directory", "--file",
                              str(self.repository_root / "Makefile"), target,
-                             f"MPRLAB_GATEWAY_EXECUTABLE={probe_executable}"],
+                             f"FWD_EXECUTABLE={probe_executable}"],
                             cwd=application_root,
                             env={**os.environ, "PROBE_STATUS": str(status)},
                             stdin=subprocess.DEVNULL, check=False, text=True,
