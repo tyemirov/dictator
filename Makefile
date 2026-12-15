@@ -1,4 +1,5 @@
-MPRLAB_GATEWAY_EXECUTABLE ?= mprlab-gateway
+FWD_EXECUTABLE ?= fwd
+FWD_SOURCE_ROOT ?= ../fwd
 ifneq ("$(wildcard .venv/bin/python)","")
 PYTHON ?= .venv/bin/python
 else ifneq ("$(shell command -v python3.11 2>/dev/null)","")
@@ -32,7 +33,7 @@ test-sdk:
 
 test-sdk-publication: test-sdk
 	$(PYTHON) -m unittest discover -s tests -p 'test_go_sdk_contract.py'
-	$(MAKE) --no-print-directory -C ../mprlab-gateway test-go-module-publication
+	$(MAKE) --no-print-directory -C "$(FWD_SOURCE_ROOT)" test MPRLAB_TEST_PACKAGES="./internal/manifest/authoring ./internal/lifecycle" MPRLAB_TESTS="TestGoModulePublications|TestReleaseSourceChecksGoModule"
 
 verify-released-sdk:
 	$(PYTHON) scripts/verify_go_sdk.py --source released
@@ -83,4 +84,4 @@ proto-check:
 
 release publish deploy:
 	@application_root="$$(git rev-parse --show-toplevel)"; \
-	"$(MPRLAB_GATEWAY_EXECUTABLE)" "$@" --app-root "$${application_root}"
+	"$(FWD_EXECUTABLE)" "$@" --app-root "$${application_root}"
