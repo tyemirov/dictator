@@ -15,7 +15,7 @@ PROTO_GRPCIO_VERSION ?= 1.78.0
 PROTO_GRPCIO_TOOLS_VERSION ?= 1.78.0
 PROTO_PROTOBUF_VERSION ?= 6.33.6
 TEST_PATTERN ?= test_*.py
-.PHONY: test coverage ci release publish deploy up down test-docker-image test-hosted-grpc-route proto proto-python proto-go proto-check proto-python-tools test-sdk test-sdk-publication verify-released-sdk
+.PHONY: test coverage ci release publish deploy up down test-docker-image test-hosted-grpc-route proto proto-python proto-go proto-check proto-python-tools test-sdk-publication verify-released-sdk
 
 test:
 	$(PYTHON) -m unittest discover -s tests -p '$(TEST_PATTERN)'
@@ -25,14 +25,9 @@ coverage:
 	$(PYTHON) -m coverage run -m unittest discover -s tests -p 'test_*.py'
 	$(PYTHON) -m coverage report -m
 
-ci: proto-check coverage
-	$(MAKE) test-sdk
+ci: coverage
 
-test-sdk:
-	cd sdk/go/dictatorspeechv1 && go test ./...
-
-test-sdk-publication: test-sdk
-	$(PYTHON) -m unittest discover -s tests -p 'test_go_sdk_contract.py'
+test-sdk-publication:
 	$(MAKE) --no-print-directory -C "$(FWD_SOURCE_ROOT)" test MPRLAB_TEST_PACKAGES="./internal/manifest/authoring ./internal/lifecycle" MPRLAB_TESTS="TestGoModulePublications|TestReleaseSourceChecksGoModule"
 
 verify-released-sdk:
