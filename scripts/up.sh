@@ -13,8 +13,6 @@ EOF
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-COMPOSE_ARGS=()
-SERVICES=(dictator)
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   usage
@@ -28,9 +26,8 @@ fi
 
 cd "${REPO_ROOT}"
 
-UP_ARGS=("$@")
-if [[ "${#UP_ARGS[@]}" -eq 0 ]]; then
-  UP_ARGS=(-d)
+if [[ "$#" -eq 0 ]]; then
+  set -- -d
 fi
 
-docker compose "${COMPOSE_ARGS[@]}" up --build "${UP_ARGS[@]}" "${SERVICES[@]}"
+docker compose up --build "$@" dictator

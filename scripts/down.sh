@@ -12,8 +12,6 @@ EOF
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-COMPOSE_ARGS=()
-SERVICES=(dictator)
 
 if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
   usage
@@ -27,4 +25,4 @@ fi
 
 cd "${REPO_ROOT}"
 
-docker compose "${COMPOSE_ARGS[@]}" rm -f -s "$@" "${SERVICES[@]}"
+docker compose rm -f -s "$@" dictator
