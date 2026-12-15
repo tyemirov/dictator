@@ -703,7 +703,7 @@ The repo now has an initial implementation baseline, not just a plan:
 - Phase 3 is partially complete:
   - a local-disk `ArtifactStore` exists for transport use
 - Phase 4 is partially complete:
-  - versioned protobufs exist under `proto/dictator/speech/v1/`
+  - the [Speech v1 generator](../scripts/generate_grpc_stubs.py) selects the schema revision from Git history
   - generated Python stubs exist under `dictator/speech/v1/`
 - Phase 5 is partially complete:
   - an initial gRPC server scaffold exists behind `serve.py`

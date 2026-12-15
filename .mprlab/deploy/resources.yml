@@ -7,11 +7,6 @@ mprlab_resources:
                 platforms:
                     - linux/amd64
               id: backend-image
-        go_modules:
-            - id: go-sdk
-              module: github.com/tyemirov/dictator/sdk/go/dictatorspeechv1
-              source: sdk/go/dictatorspeechv1
-              version: v1.12.0
     environment:
         private_inputs:
             - id: deploy-sudo-password-tutosh
@@ -108,10 +103,6 @@ mprlab_resources:
                 - artifact: backend-image
                   id: backend-image
                   repository: ghcr.io/tyemirov/dictator
-        git:
-            modules:
-                - artifact: go-sdk
-                  id: go-sdk
     release:
         scheme: calver
     targets:

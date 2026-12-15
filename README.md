@@ -44,17 +44,31 @@ pip install -r requirements.txt
 
 ## Quick start (GPU)
 
-```bash
-# 🔈 1) cut a 20-second Churchill clip
-python extract.py \
-       --input  assets/sources/voices/churchill_disc1side2.flac \
-       --output assets/samples/churchill.wav
+Create a directory for the recording and generated files. The GPU image build
+excludes this directory.
 
-# 📖 2) clone the voice and read Genesis, capped at 3 minutes
+```bash
+mkdir -p output
+```
+
+Save an English recording with at least 20 seconds of clear speech as
+`output/recording.wav`. Set `HF_TOKEN` in your shell for the diarization model.
+Extract a reference clip, then listen to it.
+
+```bash
+python extract.py --input output/recording.wav --output output/reference.wav
+```
+
+Replace the value of `--sample-text` with the exact words in the reference clip.
+The separate text file contains the new passage to read.
+
+```bash
+printf '%s\n' 'A small boat crossed the lake just before sunset.' > output/passage.txt
 python main.py \
-       --sample assets/samples/churchill.wav \
-       --text   assets/sources/texts/genesis.txt \
-       --output output/genesis_by_churchill.wav \
+       --sample output/reference.wav \
+       --sample-text 'The words spoken in the reference clip.' \
+       --text output/passage.txt \
+       --output output/narration.wav \
        --length 3m
 ```
 
@@ -103,12 +117,6 @@ public route.
 Deployment reads `DICTATOR_GRPC_AUTH_TOKEN` and `HF_TOKEN` only from the
 ignored mode-`0600` `.mprlab/deploy/.env`. Release and publication do not read
 that private file.
-
-### Go SDK publication
-
-The application manifest declares SDK version `v1.11.0` independently of the application version.
-The application lifecycle publishes its module tag automatically.
-See [Go SDK publication](docs/go-sdk-publication.md) for validation commands and required publication evidence.
 
 ### Run with Compose
 
@@ -189,24 +197,27 @@ print(result.srt_artifact_id)
 
 Use the blocking convenience methods by default. For explicit submit/get/wait job flows and endpoint-specific contract details, use [docs/client-integration.md](docs/client-integration.md).
 
-### Go contract module
+### Speech v1 bindings
 
-Dictator owns the authoritative `dictator.speech.v1` protobuf contract and
-publishes generated Go bindings in
-`github.com/tyemirov/dictator/sdk/go/dictatorspeechv1`.
+Dictator uses the Python bindings in `dictator/speech/v1/`.
+[The generator](scripts/generate_grpc_stubs.py) pins the seven Speech v1 schemas to
+the [Dictator v2.0.4 source](https://github.com/tyemirov/dictator/tree/cac7442c81a52142d769338b949f3b72363433dc/proto/dictator/speech/v1).
+It reads the schemas from local Git history into a temporary directory.
+If a shallow clone lacks that commit, run `git fetch origin v2.0.4`.
 
-To regenerate the checked-in Python and Go gRPC artifacts from the proto
-sources, run:
+Regenerate the Python files and verify the result with the pinned tools in `tools/proto-python`.
 
 ```bash
 make proto
+make proto-check
 ```
 
-`make proto` bootstraps a lightweight local Python codegen environment under
-`tools/proto-python`, downloads a pinned `protoc` toolchain under
-`tools/protoc`, and auto-installs the pinned Go protobuf generators when
-needed. The main test and coverage targets still use `.venv/bin/python`
-automatically when a project venv is present.
+`make proto-check` reports missing, modified, and obsolete bindings without changing the source files.
+Pull requests and `make ci` run this check. To adopt a new schema revision, update
+`SCHEMA_COMMIT` and regenerate the bindings in the same change.
+
+Dictator publishes the service image only. See the [Go SDK release history](docs/go-sdk-publication.md)
+for the last published module.
 
 The compose setup mounts persistent caches for Hugging Face, Whisper, and Torch models, plus `.dictator-artifacts` for generated service artifacts.
 
@@ -302,7 +313,7 @@ Example-specific notes live in [demo/voice_clone_web/README.md](./demo/voice_clo
 
 ---
 
-## Folder layout
+## Suggested local folder layout
 
 ```text
 dictator/
@@ -358,12 +369,13 @@ Typical runtime on an RTX 3060 for a 30-minute 44 kHz FLAC is \~70 s.
 ## `main.py` usage
 
 ```text
-usage: main.py --sample WAV/MP3 --text TXT --output WAV [options]
+usage: main.py --sample WAV/MP3 --sample-text TEXT --text TXT --output WAV [options]
+
+  --sample-text TEXT    required transcript of the reference audio
 
 optional arguments
   --length 10s|3m|1.5h   cap final audio; stops on last full sentence
   --language CODE       TTS language code (default: en)
-  --sample-text TEXT    reference transcript for the sample audio
   --speech JSON        write JSON timeline with text/metadata
   --force                overwrite existing output
 ```
