@@ -16,13 +16,9 @@ The Python helper surface currently exported from `dictator.client` is:
 
 Result and job dataclasses are also exported for those clients.
 
-The protobuf definitions and generated gRPC stubs are the authoritative contract.
-
-For Go consumers, the generated bindings live in the Dictator-owned module
-`github.com/tyemirov/dictator/sdk/go/dictatorspeechv1`.
-Because Dictator is a private repository, downstream Go applications should
-either vendor that module or configure `GOPRIVATE` and repository access before
-resolving it directly.
+The [pinned Speech v1 schemas](../README.md#speech-v1-bindings) define the wire contract.
+Dictator ships the generated Python bindings. Other clients can generate bindings
+from the same schema revision. Dictator has retired [Go SDK publication](go-sdk-publication.md).
 
 The maintained Python clients are the intended ergonomic layer for Python integrations because they handle:
 
@@ -184,7 +180,6 @@ Successful input operations expose `input_audio_usage` in their direct responses
 The supported operations are transcription, alignment, diarization, subtitles, and reference extraction.
 Diarization uses only its asynchronous job API.
 The maintained Python result types expose the same typed value.
-Generated Go responses retain the protobuf message and its presence.
 
 `sample_count` is the exact count of decoded mono samples submitted for processing.
 `sample_rate_hz` is the sample rate of those samples.
@@ -210,9 +205,6 @@ Incomplete records contain JSON `null`. Successful records contain both exact in
 The reader rejects missing keys, invalid integer quantities, and successful records with null usage.
 It does not infer measurements for older records.
 Operators must account for this storage contract before a separately authorized production activation.
-
-SDK `v1.12.0` declares these fields for publication.
-Source validation does not establish SDK publication or production availability.
 
 ### Queued Job Cancellation
 
@@ -583,6 +575,6 @@ If this document and the code diverge, trust the code and update this document i
 Primary truth sources:
 
 - `dictator/client/*.py`
-- `proto/dictator/speech/v1/*.proto`
+- [Speech v1 schema revision](../scripts/generate_grpc_stubs.py) and `dictator/speech/v1/*_pb2*.py`
 - transport integration tests in `tests/test_grpc_transport_integration.py`
 - client tests in `tests/test_client_job_helpers.py` and `tests/test_client_alignment.py`

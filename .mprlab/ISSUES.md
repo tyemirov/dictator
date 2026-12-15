@@ -388,10 +388,10 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Exercise the public alignment API with licensed Bulgarian fixtures and exact source transcripts.
   - Prove Cyrillic handling, punctuation behavior, word order, timestamp coverage, and SRT output.
   - Prove unsupported-language rejection and explicit failure for absent model artifacts.
-  - Qualify the LLM Proxy route separately before a later authorized Creative Director acceptance request.
+  - Use LLM Proxy for the Dictator route test.
   Cross-repository coordination:
   - LLM Proxy B258 owns capability validation and safe failure reporting at the gateway.
-  - Creative Director B073 and Kamu F001 retain ownership of accepted content and further execution authority.
+  - Creative Director I016 uses MediaOps for its ElevenLabs alignment test. F003 adds Bulgarian alignment to Dictator.
   Scope:
   - This is a new alignment language capability. Existing Bulgarian diarization does not provide forced alignment.
   - This issue record authorizes no new provider request, release, or deployment during diagnosis.

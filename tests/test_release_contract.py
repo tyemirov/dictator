@@ -10,7 +10,6 @@ import yaml
 
 class ReleaseTagWorkflowTests(unittest.TestCase):
     repository_root = Path(__file__).resolve().parents[1]
-    sdk_prefix = "sdk/go/dictatorspeechv1/"
 
     def setUp(self) -> None:
         workflow = yaml.load(
@@ -66,19 +65,10 @@ class ReleaseTagWorkflowTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stdout)
                 self.assertIn(f"Validated tag '{tag}'", result.stdout)
 
-    def test_sdk_tags_on_master_pass(self) -> None:
-        for version in ("v1.11.0", "v0.1.0", "v1.12.3"):
-            with self.subTest(version=version):
-                result = self.validate_tag(self.sdk_prefix + version)
-                self.assertEqual(result.returncode, 0, result.stdout)
-                self.assertIn("on origin/master", result.stdout)
-
-    def test_malformed_sdk_tags_fail(self) -> None:
-        for version in ("1.11.0", "v1.11", "v01.11.0", "v1.011.0", "v1.11.00", "v1.11.0-rc.1", "v1.11.0+build"):
-            with self.subTest(version=version):
-                result = self.validate_tag(self.sdk_prefix + version)
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn("Error:", result.stdout)
+    def test_sdk_tag_cannot_trigger_an_application_release(self) -> None:
+        result = self.validate_tag("sdk/go/dictatorspeechv1/v1.12.0")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Error: Application tag", result.stdout)
 
     def test_unknown_and_malformed_application_tags_fail(self) -> None:
         for tag in ("sdk/go/unknown/v1.11.0", "sdk/go/dictatorspeechv1-extra/v1.11.0", "release", "v1.2", "v1.2.3+build"):
@@ -87,19 +77,19 @@ class ReleaseTagWorkflowTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("Error:", result.stdout)
 
-    def test_application_and_sdk_tags_outside_master_fail(self) -> None:
+    def test_application_tag_outside_master_fails(self) -> None:
         self.git(self.checkout, "checkout", "-b", "unmerged")
         self.commit(self.checkout)
-        for tag in ("v1.2.3", self.sdk_prefix + "v1.11.0"):
-            with self.subTest(tag=tag):
-                result = self.validate_tag(tag)
-                self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn("not contained in origin/master", result.stdout)
+        result = self.validate_tag("v1.2.3")
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("not contained in origin/master", result.stdout)
 
 
 class ReleaseContractTests(unittest.TestCase):
     repository_root = Path(__file__).resolve().parents[1]
     obsolete_lifecycle_paths = (
+        "scripts/verify_go_sdk.py",
+        "scripts/generate_go_grpc_stubs.sh",
         "scripts/release.sh",
         "scripts/publish-release.sh",
         "scripts/deploy.sh",
@@ -135,7 +125,7 @@ class ReleaseContractTests(unittest.TestCase):
                         completed = subprocess.run(
                             ["make", "--no-print-directory", "--file",
                              str(self.repository_root / "Makefile"), target,
-                             f"MPRLAB_GATEWAY_EXECUTABLE={probe_executable}"],
+                             f"FWD_EXECUTABLE={probe_executable}"],
                             cwd=application_root,
                             env={**os.environ, "PROBE_STATUS": str(status)},
                             stdin=subprocess.DEVNULL, check=False, text=True,
@@ -148,6 +138,16 @@ class ReleaseContractTests(unittest.TestCase):
                         )
                         if status:
                             self.assertIn("Error 17", completed.stdout)
+
+    def test_release_publishes_only_the_service_image(self) -> None:
+        manifest_path = self.repository_root / ".mprlab/deploy/resources.yml"
+        manifest = yaml.safe_load(manifest_path.read_text())["mprlab_resources"]
+        self.assertEqual(set(manifest["artifacts"]), {"container_images"})
+        self.assertEqual(set(manifest["publications"]), {"ghcr"})
+        image, = manifest["artifacts"]["container_images"]
+        publication, = manifest["publications"]["ghcr"]["images"]
+        self.assertEqual(publication["artifact"], image["id"])
+        self.assertEqual(publication["repository"], "ghcr.io/tyemirov/dictator")
 
     def test_gateway_uses_the_computercat_service_account_and_preserves_tutosh_elevation(self):
         manifest_path = self.repository_root / ".mprlab/deploy/resources.yml"
