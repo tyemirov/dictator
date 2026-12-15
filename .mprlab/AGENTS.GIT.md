@@ -6,8 +6,7 @@ Git and GitHub workflow guidance for this repository. Use this guide whenever br
 
 ## Rules
 
-- Find the remote default branch and the open pull requests before you select a base or production branch.
-- Discover the remote default branch before selecting a base or production branch.
+- Discover the remote default branch and the open pull requests before selecting a base or production branch.
 - Use forward-only history. Do not rewrite, rebase, force-push, or amend published work.
 - Branch names use taxonomy prefixes: `feature/`, `improvement/`, `bugfix/`, `maintenance/`, or `blocked/`.
 - Keep one concrete issue or task per branch.
@@ -21,15 +20,12 @@ Git and GitHub workflow guidance for this repository. Use this guide whenever br
 
 ## Pull Requests
 
-- If the repository has open pull requests, find the latest open pull request.
-  Start the new branch from the head branch of that pull request.
-  Set the same head branch as the target branch of the new pull request.
-  Use this base and target also for work with no dependency on the latest open pull request.
-- If the repository has no open pull requests, start the new branch from the remote default branch.
-  Set the remote default branch as the target branch of the new pull request.
+- Stack every new pull request on the latest open pull request in the repository, whether or not the new work depends on it. Start the new branch from that pull request's head branch and target that head branch.
+- If the repository has no open pull requests, start the new branch from the remote default branch and target it.
 - Create each pull request as ready for review. Never create a draft pull request.
 
-- Open pull requests after the applicable focused local checks pass. When a push or pull request starts full CI automatically, schedule that action at the selected final checkpoint. Honor a user instruction to skip CI before triggering a workflow.
+- Open pull requests after the applicable focused local checks pass. When a push or pull request starts selected full CI automatically, schedule that action at the selected final checkpoint. Honor a user instruction to skip CI before you trigger selected full CI.
+- The pull-request unit-test workflow in `.mprlab/POLICY.md` runs `make test` for each pull request. It is routine unit validation, not selected full CI. Keep it, and do not delay pushes or pull requests for it.
 - Use passing relevant tests as validation, whether they ran locally or in the pull request.
 - Reuse passing results while the tested state remains unchanged.
 - A pull request description must summarize changed behavior and completed validation.

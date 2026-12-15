@@ -16,7 +16,7 @@ This file gives backend rules for Python code. Obey root `AGENTS.md` and `.mprla
 ## Code Style
 
 - Use type hints.
-- Use descriptive identifiers.
+- Apply the core naming rule to loop variables, comprehensions, and exception handlers.
 - Lift repeated literals into constants.
 - Use module, class, and function docstrings where they clarify public behavior.
 - Use `logging`. Do not leave stray `print` calls in libraries.

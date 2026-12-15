@@ -13,7 +13,7 @@ This guide applies when the repository declares or implements an API contract. A
 - Design HTTP APIs as resource-oriented REST APIs. Use standard HTTP methods, status codes, headers, and semantics.
 - Design gRPC APIs as protobuf services with typed RPC methods. REST constraints do not apply to gRPC.
 - Do not expose action-shaped HTTP RPC endpoints when the operation can be modeled as a resource or state transition.
-- Do not add parallel REST, gRPC, JSON gateway, or compatibility interfaces unless each interface is an explicit current product requirement.
+- Expose only the REST, gRPC, or JSON gateway interfaces specified by the current product contract. Remove obsolete interfaces when that contract changes.
 
 ## REST Constraints
 

@@ -33,13 +33,8 @@ Obey the binding [automatic data updates and persistence](AGENTS.PRODUCT.md#auto
 
 ## Production Hosting
 
-- Use GitHub Pages as the production host for each deployable browser frontend.
-- Declare the browser frontend in `targets.github_pages.sites[]` in the selected manifest.
-- Use `gh-pages` as the publication branch.
-- The GitHub Pages repository can differ from the application repository.
-- Keep API and service routes on hostnames that differ from the website hostname.
-- Reserve the GitHub Pages domain and its `www` hostname for GitHub Pages.
-- Verify publication through the public website and `/.mprlab-release.json`.
+- Apply [Static Website Hosting](AGENTS.DEPLOYMENT.md#static-website-hosting) to deployable browser frontends.
+- For GitHub Pages, verify the immutable snapshot at publication. Verify the public website and release marker after activation.
 
 ## Testing
 

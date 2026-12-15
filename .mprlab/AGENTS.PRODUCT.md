@@ -5,13 +5,19 @@ Apply each section only to its named operation. These product decisions remain b
 
 ## Application Onboarding
 
-These requirements apply to every owned application runtime, including native, browser, service, and container applications.
-They are mandatory onboarding requirements.
+These requirements apply to repositories with an owned application runtime or declared delivery work.
+Preparation, package delivery, managed resource changes and standalone observations all count as work.
+An unused build profile, lookup resource or host connection alone schedules no work.
 Governance files alone do not complete application onboarding.
 
 - Read root `AGENTS.md`, this policy, and every applicable guide before the corresponding action.
 - Obey their requirements throughout implementation, tests, documentation, and delivery preparation.
-- Require working root Make targets for `up`, `down`, and `deploy`.
+- Require working root Make targets for `test` and `deploy`.
+- Require `up` and `down` only for an owned application runtime.
+- Determine runtime ownership from runnable source, native application artifacts, Compose projects and serving sites.
+- A package, immutable snapshot, CDN distribution, ingress route or testing group alone needs no local start or stop command.
+- Make `test` run the full unit suite without secrets or live services.
+- Require the pull-request unit-test workflow from `.mprlab/POLICY.md`.
 - Make `up` prepare and start the current local application.
 - Make `down` stop only that local application and its owned resources.
 - Make an already stopped application a successful `down` result.
@@ -21,7 +27,8 @@ Governance files alone do not complete application onboarding.
 - Keep local start and stop separate from release, publication, and deployment.
 - Reject missing commands, empty targets, placeholder recipes, and deployment wiring that cannot be verified.
 - Preserve command failures through each wrapper and public Make target.
-- For onboarding acceptance, select a headless integration run to verify start, stop, isolation, and lifecycle routing.
+- For onboarding acceptance, verify lifecycle routing with a headless integration run.
+- For an owned runtime, also verify start, stop and isolation.
 - Inject external operation boundaries when actual operations require separate authorization.
 - Keep visible applications, desktop input, and production operations outside onboarding validation.
 - Run every applicable policy check and record the command and result.

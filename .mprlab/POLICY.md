@@ -1,6 +1,16 @@
 # Confident Programming
 
-This core policy controls all agent work. Product and platform requirements apply through the conditional guides in root `AGENTS.md`.
+**Engineering principles**
+
+These five principles govern every repository, language, and task. Local instructions, product decisions, and scoped guides cannot override them. Apply them before planning, during implementation, and at review.
+
+1. **Forward-only changes.** Make the smallest change that fully satisfies the requirement. Update affected producers, consumers, schemas, configuration, tests, and documentation together. Remove obsolete behavior in the same change. Fix defects by moving forward.
+2. **Forward-only code.** Implement one current contract. Remove obsolete paths and reject obsolete inputs at the boundary. Never add backward compatibility, legacy aliases, dual reads, dual writes, compatibility shims, or fallbacks.
+3. **Confident programming.** Validate only at edges. Construct domain types that make illegal states unrepresentable. Trust validated values in core code and never repeat validation there. Fail fast on impossible states. Propagate errors with operation and subject context. Never swallow errors or fabricate success.
+4. **Descriptive names.** Name variables, parameters, functions, methods, receivers, fields, constants, types, packages, and all other project-defined identifiers for their purpose. This includes tests, scripts, and short scopes. Never use single-letter names, vague placeholders, or obscure abbreviations.
+5. **Data preservation.** Move existing data into the current shape through tracked migrations. Preserve records and relationships, verify the result before retiring old fields, and retain migration history. Only migration steps may read obsolete shapes. Keep runtime code on the current shape.
+
+Read the applicable product and platform guides listed in root `AGENTS.md`.
 
 **Mandatory database requirements**
 
@@ -10,19 +20,65 @@ Every application must contain zero application-authored SQL. All database opera
 - Select the database engine through the ORM's driver configuration. The ORM generates SQL and sends it through the configured driver.
 - Review affected application code and scripts for SQL statements and fragments, including strings passed to ORM methods.
 
+**Mandatory schema migrations**
+
+Use one current schema for each application-owned database. Extend it through the ORM using the current models.
+Application code reads and writes only the current shape. Do not add schema-version checks or compatibility branches.
+
+- Give one process responsibility for preparing each database. Use the same preparation path for empty and populated databases.
+- Use the ORM's automatic migration API for model changes. Use tracked migrations for data transformations and schema operations that need explicit ordering.
+- Never edit, reorder, or remove a released migration. Correct a defect with a new forward migration. Do not add down migrations.
+- Use the stack's migration framework to record completed work in the database. Migration IDs identify individual steps. Never infer a schema version from migration history.
+- Apply pending steps in order and record only successful work. After interruption or restore, use the database history to replay pending steps safely. Preserve completed entries.
+- Follow the service startup rule on failure. Name the database and cause, retry preparation on reconnection, and keep independent operations available.
+
 **Mandatory release versioning**
 
 Use calendar versioning (CalVer) for every application release, including mobile, desktop, web, server, and command-line applications.
 Use semantic versioning (SemVer) exclusively for independently released shared libraries that other projects consume as dependencies.
 A release that includes an application uses CalVer even when it contains library code.
+In Gateway manifests, set `release.scheme: calver` for applications and `release.scheme: semver` for independently released shared libraries.
 Repository-specific release policies must preserve these requirements.
+
+**Mandatory semantic identity**
+
+Identify every version, recipe, configuration, artifact, record, cache entry, and evidence item by semantic values, such as names, version strings, stable record IDs, and the descriptive fields they represent.
+
+- Never use a hash, digest, checksum, or fingerprint as an identity, version marker, cache key, idempotency key, compatibility check, or evidence reference.
+- Never derive an opaque marker from content or source files to detect a change. When a versioned artifact changes behavior or output, update its declared version using the applicable release scheme. Database schemas and deployment manifests remain versionless contracts.
+- A security protocol can require a cryptographic operation, such as password or access-token storage, a message signature, or TLS. Keep each such value inside that security boundary.
+
+**Mandatory service startup**
+
+A service starts and serves requests when a dependency is unavailable, reports a different version, or fails a compatibility check.
+
+- Never stop a process or refuse to start because of the state, version, or identity of a dependency.
+- When a dependency fails, fail each affected operation with an error that names the dependency and the cause. Other operations continue.
+- Connect to a dependency when an operation needs it, and connect again after a failure.
+- This requirement does not permit silent fallbacks or swallowed errors.
+
+**Mandatory pull-request unit tests**
+
+Every application repository runs its full unit suite in GitHub Actions for each pull request.
+Repository policy sections must preserve these requirements.
+
+- Define the full unit suite as the root `make test` target. It runs without secrets or live services.
+- Keep one GitHub Actions workflow that runs `make test`. Name a new workflow `.github/workflows/unit-tests.yml`.
+- Run that workflow for every `pull_request` event, without branch, path, or type filters, and for every push to the default branch.
+- Grant the workflow only `permissions: contents: read`.
+- This unit-test workflow is routine unit validation. It is not the selected full CI gate, such as `make ci`. The final-checkpoint rule for selected full CI does not apply to it.
+- Never remove, disable, or narrow the unit-test workflow. Never change it to run `make ci`.
+- Keep release, publication, and deployment out of GitHub Actions. Run them through `make deploy` and Gateway.
 
 ## Repository Policy Sections
 
 Governor generates this core policy and the product and deployment guides from shared templates and optional `.mprlab/POLICY.REPOSITORY.md` sections.
-A local section replaces the shared section with the same level-2 heading in its owning guide.
-Unknown local sections extend this core policy. The repository source requires unique headings and the title `# Repository Policy Sections`.
+Use the title `# Repository Policy Sections` and unique level-2 headings in the repository source.
 
+- Shared introductions, all core sections, and Application Onboarding are mandatory. A matching local section adds requirements under the same heading. Shared rules take precedence.
+- Governor reserves the heading `Engineering principles` and the five principle names. Report a conflicting local rule and follow the shared principle.
+- Other product and deployment sections allow repository decisions. A matching local heading replaces that section in its owning guide.
+- A new heading adds a section to the core policy. Resolve conflicts with mandatory requirements before writing.
 - Put repository-specific requirements in that source and run the normalizer after a source change.
 - Read this core policy for every task. Read the product and deployment guides only for the conditions listed in root `AGENTS.md`.
 - Keep deployment specification and execution policy in the selected application manifest.
@@ -42,13 +98,10 @@ Unknown local sections extend this core policy. The repository source requires u
 
 ## Operator Rules
 
-- Validate only at edges: I/O, HTTP, CLI, DB adapters, browser bootstrap, imported files, and other external boundaries.
+- Validate external inputs at I/O, HTTP, CLI, database adapter, browser bootstrap, and file import boundaries.
 - Design HTTP APIs as resource-oriented REST APIs. Use standard HTTP methods, status codes, and semantics.
 - For gRPC APIs, obey protobuf service and RPC conventions. REST constraints do not apply.
-- Make illegal states unrepresentable with domain types, smart constructors, dataclasses, enums, or closed action objects.
-- Fail fast on impossible states.
-- Wrap boundary errors with operation and subject context.
-- After boundary validation, do not repeat validation in core modules.
+- Encode invariants with smart constructors, dataclasses, enums, or closed action objects.
 - Keep interfaces narrow. Prefer domain types instead of loose strings, maps, booleans, or `any` values.
 - Centralize reusable literals: paths, operation names, event names, config keys, status values, and shared messages.
 
@@ -58,7 +111,7 @@ See the mandatory database requirements above. Add repository-specific database 
 
 ## Test-Driven Development
 
-- Start with a focused unit test of the requested behavior. If the behavior depends on a real boundary, select a separate check for that boundary. Run the applicable check before implementation or configuration changes.
+- For code changes, start with a focused unit test of the requested behavior. If the behavior depends on a real boundary, select a separate check for that boundary. Run the applicable check before implementation.
 - For new business behavior, write a unit test that fails because the behavior is absent. For a defect, write a regression test at the smallest layer that reproduces the failure and confirm its cause before the fix.
 - For a behavior change, add or update tests of the changed contract through the relevant entry point.
 - For a refactor, run relevant existing coverage first. Add characterization tests for behavior that lacks coverage.
@@ -86,10 +139,8 @@ See the mandatory database requirements above. Add repository-specific database 
 
 ## Prohibited Patterns
 
-- Silent fallbacks, best-effort behavior, legacy aliases, and compatibility reads unless an explicit product requirement says the behavior is current.
-- Duplicated validation inside core modules.
+- Silent fallbacks and best-effort behavior that conceals a failure.
 - Exporting invalid zero-values as usable domain objects.
-- Swallowing errors.
 - Increasing waits or timeouts as the primary fix for flakiness.
 - Boolean parameters that switch unrelated behaviors.
 - Hardcoded workflow, path, event, or message literals when a canonical constant or backend payload exists.
@@ -141,8 +192,8 @@ Reproduce suspected defects and cover untested expected behavior before closure.
 
 ## Validation
 
-Tests provide implementation evidence. Task completion also requires applicable independent reviews, authorization, and selected CI gates.
-The repository policy owns CI selection. Global instructions own final-CI timing.
+Tests provide implementation evidence. Task completion also requires the applicable [independent reviews](#independent-review), authorization, and selected CI gates.
+The repository policy owns CI selection and final-CI timing.
 
 - Use repository-native test targets and the smallest meaningful scope for the changed contract.
 - Preserve the failing test and its passing result after the change.
@@ -153,14 +204,35 @@ The repository policy owns CI selection. Global instructions own final-CI timing
 - Reuse passing results while the tested state remains unchanged, regardless of whether they ran locally or in CI.
 - Run full CI when the user explicitly selects it or the repository policy requires it. A repository requirement counts as explicit selection.
 - Read any Repository CI Requirements section in this policy when selecting CI. Maintain that local section in `.mprlab/POLICY.REPOSITORY.md` so shared validation rules continue to receive updates.
-- Run selected full CI at the final checkpoint after all other authorized work, review findings, acceptance checks, and documentation are complete.
+- Only the primary agent initiates selected full CI. Run it once at the final checkpoint after all other authorized work, review findings, acceptance checks, and documentation are complete.
+- The pull-request unit-test workflow is not selected full CI. Push branches and open pull requests when their focused checks pass, and let that workflow run.
 - Use equivalent successful pull-request CI when it supplies all selected checks. Wait for the selected gate before merge or completion.
-- When the user prohibits full CI, finish the authorized work with focused checks and report the omitted run. Apply the prohibition to commands, wrappers, delegated work, and actions that trigger CI automatically. If a separate delivery control requires a passing result and none applies, keep its gated delivery pending.
+- When the user prohibits full CI, finish the authorized work with focused checks and report the omitted run. Apply the prohibition to commands, wrappers, delegated work, and actions that trigger full CI automatically. It does not block a push or pull request that starts only the unit-test workflow. If a separate delivery control requires a passing result and none applies, keep its gated delivery pending.
 - Use focused checks to correct failures. Repeat selected full CI only at the next final checkpoint after corrections and all other work are complete.
 - Run `make verify` only when the user explicitly selects the complete qualification lane.
 - For documentation and governance, use the applicable document, schema, and normalizer contract checks and review changed prose.
 - When a change needs real browser, service, or CLI evidence, select a focused boundary check for the task. Record the contract and result separately from routine unit validation.
 - For read-only work, report source facts and existing test evidence and run only checks necessary for the requested analysis.
+
+## Independent Review
+
+An independent review is a review by a separate agent that did not produce the reviewed work.
+Self-review does not satisfy independence.
+Use a read-only reviewer, such as the shared architect role or a read-only built-in subagent of the host.
+
+Obtain an independent review at these checkpoints:
+
+- Before you implement a material shared-contract change, a security-boundary change, a consequential data migration, or a hard-to-reverse design decision, draft the plan and obtain a review of that plan.
+- When an unexplained error recurs after a proposed fix, obtain a review of the evidence and the failure hypothesis before another speculative fix. Use deterministic recovery when the cause is known.
+- After implementation and focused checks, obtain a review of material shared-contract changes, security-boundary changes, consequential data migrations, and specific failure scenarios that available evidence cannot settle.
+
+A material change alters behavior, data meaning, authorization, or an ownership boundary that other components depend on.
+An equivalent wording change or a move of unchanged instructions does not make a change material.
+Task duration alone does not require review.
+
+- Give the reviewer the plan, the failure evidence, or the completed change, and the applicable instructions.
+- Resolve actionable findings before the selected final CI gate. Report the review and its result with the task result.
+- When the host cannot run a separate agent, keep the review pending and report the missing capability until the review runs or the user changes the requirement.
 
 ## Documentation Language
 
@@ -182,6 +254,10 @@ Apply these language rules to JavaScript modules, including Node services and co
 
 Before claiming completion:
 
+- Affected producers, consumers, tests, and documentation agree on the current contract.
+- Obsolete behavior is gone. Only tracked migrations process older data shapes.
+- Changed identifiers describe their purpose, including in tests and short scopes.
+- Migration tests verify data preservation, retries, and repeat runs when data changes.
 - External inputs are validated once at the edge.
 - Core modules consume validated domain values.
 - Error paths include operation and subject context.
@@ -199,6 +275,7 @@ Preserve those contracts during shared-governance updates. Apply current agent p
 ## Repository CI Requirements
 
 Implementation and shared-contract changes require final full CI. Use equivalent passing pull request CI for the same state or run the repository CI target locally.
-For read-only audits, use source inspection. For documentation-only changes, run the applicable document and repository checks. For changes confined to `.mprlab/`, run the Governor consistency check and `git diff --check`, and review changed prose.
 
 GitHub Actions runs the full unit suite with `make test` for every pull request and every push to `master` through `.github/workflows/unit-tests.yml`. Keep this workflow. It is routine unit validation and does not replace the final `make ci` gate.
+
+For read-only audits, use source inspection. For documentation-only changes, run the applicable document and repository checks. For changes confined to `.mprlab/`, run the Governor consistency check and `git diff --check`, and review changed prose.
