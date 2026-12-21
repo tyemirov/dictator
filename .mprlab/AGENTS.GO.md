@@ -45,7 +45,7 @@ Apply the mandatory schema migrations in `.mprlab/POLICY.md` when a Go module ow
 
 - Apply the test pyramid in `.mprlab/POLICY.md`.
 - Use table-driven unit tests for business cases that share setup and differ in inputs or expected outcomes.
-- Select one-off integration tests through HTTP, CLI, or public package entry points when the task needs evidence from real component interactions.
+- Write the required integration tests through HTTP, CLI, or public package entry points.
 - Use `t.TempDir()` for tests that need filesystem access.
 - Exercise the actual preparation path on an empty database and on existing rows. Verify backfills, relationships, and a second run without duplicate changes.
 - Test failed steps and retry. Confirm that successful steps stay recorded and failed work remains pending.

@@ -35,7 +35,7 @@ Apply this section when the repository uses the selected-manifest lifecycle or o
 
 - Use the installed `fwd` runtime for application and infrastructure operations.
 - Use `make deploy` as the full application operator command.
-- Delegate it to `fwd deploy --app-root` for the selected full CI gate, preparation, publication, and deployment.
+- Delegate it to `fwd deploy --app-root` for full CI, preparation, publication, and deployment.
 - `make deploy` does not replace the pull-request unit-test workflow in `.mprlab/POLICY.md`. Keep that workflow in GitHub Actions.
 - When optional `release` or `publish` targets exist, delegate each target to the Gateway command with the same name.
 - Use `release` to prepare outputs and `publish` to verify external deliveries. Disclose and preflight any submission that the build itself performs.
@@ -49,7 +49,7 @@ Apply this section when the repository uses the selected-manifest lifecycle or o
 - Keep Gateway inventory and private config under `FWD_OPERATOR_ROOT`.
 - Use `$HOME/.config/fwd` as the default operator root.
 - Select an explicit version with `fwd install --version <version> --repo-root <path>` to change the active runtime.
-- Use Gateway source for repository selected full CI, release preparation, and Gateway publication.
+- Use Gateway source for repository CI, release preparation, and Gateway publication.
 - Keep installation, application operations, and operator-controlled production activation as separate gates.
 
 ## Manifest Environment Resolution
