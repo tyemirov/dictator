@@ -103,20 +103,28 @@ application contains no production controller implementation.
 The complete production lifecycle is:
 
 ```bash
-make release && make publish && make deploy
+make deploy
 ```
 
-Each target calls the installed `fwd` executable with the selected application root.
+The target calls the installed `fwd` executable with the selected application root.
 Set `FWD_EXECUTABLE` to select its absolute path.
-Release runs Dictator CI and seals the exact Linux AMD64 GPU image. Publication
-publishes that sealed image without rebuilding. Deployment consumes the sealed
-publication receipt, reconciles only Dictator-owned resources, admits no
-provider source checkout, and verifies the declared runtime capability and
-public route.
+FWD selects the version, runs Dictator CI, and builds the Linux AMD64 GPU image. It then pushes
+the release tag, creates the GitHub Release, and publishes the image to GHCR. A release tag alone
+does not prove that the image is published. FWD deploys the published image and verifies the
+running container and the active route configuration.
+A retry reuses a completed publication. If publication did not complete, a retry after a failure
+runs CI and the image build again.
+FWD requires a clean `master` checkout that is synchronized with `origin`.
 
-Deployment reads `DICTATOR_GRPC_AUTH_TOKEN` and `HF_TOKEN` only from the
-ignored mode-`0600` `.mprlab/deploy/.env`. Release and publication do not read
-that private file.
+`make release` stops after preparation. `make publish` stops after publication.
+
+FWD reads `DEPLOY_SUDO_PASSWORD_TUTOSH`, `DICTATOR_GRPC_AUTH_TOKEN`, and `HF_TOKEN` only from the
+ignored `.mprlab/deploy/.env`. Each lifecycle command requires all three assignments because
+FWD validates the complete manifest before it starts work.
+
+FWD does not send gRPC requests to the service. After a deployment, export
+`DICTATOR_GRPC_AUTH_TOKEN` and run `make test-hosted-grpc-route` to check health, authentication,
+and typed errors on the public route.
 
 ### Run with Compose
 
