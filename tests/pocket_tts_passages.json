@@ -1,0 +1,62 @@
+{
+  "en": {
+    "paragraphs": [
+      "At the edge of the forest stood a little house with a blue door. Every evening, an old woman left a bowl of milk on the step. One night, someone knocked. “Who’s there?” she asked. “It’s me,” whispered a tiny voice. “I’ve come to return your bowl.”",
+      "“Mila, how many lights do you see?” asked Anna.",
+      "“One, two, three,” said Mila. “The last one is blue.”"
+    ],
+    "utterances": [
+      "At the edge of the forest, stood a little house with a blue door.",
+      "Every evening… an old woman left a bowl of milk on the step.",
+      "One night… someone knocked… “Who's there?” she asked.",
+      "“It's me,” whispered a tiny voice… “I've come to return your bowl.”",
+      "“Mila… how many lights do you see?” asked Anna.",
+      "“One… two, three,” said Mila… “The last one is blue.”"
+    ]
+  },
+  "fr": {
+    "paragraphs": [
+      "À la lisière de la forêt se dressait une petite maison à la porte bleue. Chaque soir, une vieille dame déposait un bol de lait sur le seuil. Une nuit, quelqu’un frappa à la porte. « Qui est là ? » demanda-t-elle. « C’est moi, murmura une toute petite voix. Je viens vous rendre votre bol. »",
+      "« Mila, combien de lumières vois-tu ? » demanda Anna.",
+      "« Une, deux, trois, répondit Mila. La dernière est bleue. »"
+    ],
+    "utterances": [
+      "À la lisière de la forêt, se dressait une petite maison à la porte bleue.",
+      "Chaque soir… une vieille dame déposait un bol de lait sur le seuil.",
+      "Une nuit… quelqu'un frappa à la porte… Qui est là ? demanda-t-elle… C'est moi, murmura une toute petite voix.",
+      "Je viens vous rendre votre bol.",
+      "Mila… combien de lumières vois-tu ? demanda Anna.",
+      "Une… deux, trois, répondit Mila… La dernière est bleue."
+    ]
+  },
+  "es": {
+    "paragraphs": [
+      "Al borde del bosque había una casita con una puerta azul. Cada tarde, al anochecer, una anciana dejaba un cuenco de leche en el escalón de la entrada. Una noche, alguien llamó a la puerta. —¿Quién es? —preguntó la anciana. —Soy yo —susurró una vocecita—. He venido a devolverle su cuenco.",
+      "—Mila, ¿cuántas luces ves? —preguntó Ana.",
+      "—Una, dos, tres —respondió Mila—. La última es azul."
+    ],
+    "utterances": [
+      "Al borde del bosque, había una casita con una puerta azul.",
+      "Cada tarde... al anochecer, una anciana dejaba un cuenco de leche en el escalón de la entrada.",
+      "Una noche... alguien llamó a la puerta.",
+      "Quién es? preguntó la anciana... Soy yo, susurró una vocecita... He venido a devolverle su cuenco.",
+      "Mila... cuántas luces ves? preguntó Ana.",
+      "Una, dos, tres, respondió Mila... La última es azul."
+    ]
+  },
+  "ru": {
+    "paragraphs": [
+      "На краю леса стоял маленький домик с синей дверью. Каждый вечер старушка оставляла на крыльце миску молока. Однажды ночью в дверь постучали. «Кто там?» — спросила старушка. «Это я, — прошептал тоненький голосок. — Я пришёл вернуть вам миску».",
+      "«Ми́ла, сколько огоньков ты видишь?» — спросила А́нна.",
+      "«Один, два, три, — ответила Ми́ла. — Последний огонёк синий»."
+    ],
+    "utterances": [
+      "На краю́ ле́са стоял маленький домик с си́ней дверью.",
+      "Каждый вечер старушка оставляла на крыльце миску молока́.",
+      "Однажды ночью в дверь постучали. «Кто там?» — спросила старушка.",
+      "«Это я, — прошептал тоненький голосок. — Я пришёл вернуть вам миску».",
+      "«Ми́ла, сколько огоньков ты видишь?» — спросила А́нна.",
+      "«Один, два, три, — ответила Ми́ла. — Последний огонёк синий»."
+    ]
+  }
+}

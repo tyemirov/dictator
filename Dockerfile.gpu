@@ -35,6 +35,8 @@ WORKDIR /app
 COPY requirements.txt /app/
 COPY requirements-gpu.txt /app/
 COPY scripts/prefetch_synthesis_models.py /app/scripts/prefetch_synthesis_models.py
+COPY dictator/synthesis/pocket/catalog.json /app/dictator/synthesis/pocket/catalog.json
+COPY dictator/synthesis/pocket/voices /app/dictator/synthesis/pocket/voices
 
 RUN python -m venv ${VIRTUAL_ENV} && \
     python -m pip install --upgrade pip setuptools wheel && \

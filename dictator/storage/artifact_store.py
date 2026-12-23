@@ -148,6 +148,9 @@ class LocalArtifactStore:
     def discard_reservation(self, reservation: ArtifactReservation) -> None:
         shutil.rmtree(reservation.path.parent, ignore_errors=True)
 
+    def delete_artifact(self, artifact_id: str) -> None:
+        shutil.rmtree(self.get_artifact(artifact_id).path.parent)
+
     def write_artifact(
         self,
         chunks: Iterable[bytes],
@@ -156,11 +159,15 @@ class LocalArtifactStore:
         fallback_suffix: str = "",
     ) -> ArtifactRecord:
         reservation = self.reserve_artifact(filename, media_type=media_type, fallback_suffix=fallback_suffix)
-        with reservation.path.open("wb") as handle:
-            for chunk in chunks:
-                if chunk:
-                    handle.write(chunk)
-        return self.finalize_artifact(reservation)
+        try:
+            with reservation.path.open("wb") as handle:
+                for chunk in chunks:
+                    if chunk:
+                        handle.write(chunk)
+            return self.finalize_artifact(reservation)
+        except BaseException:
+            self.discard_reservation(reservation)
+            raise
 
     def get_artifact(self, artifact_id: str) -> ArtifactRecord:
         artifact_dir = self.root_dir / artifact_id

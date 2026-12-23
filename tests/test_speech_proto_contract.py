@@ -4,6 +4,10 @@ from dictator.speech.v1 import alignment_pb2, common_pb2, subtitle_pb2, transcri
 
 
 class SpeechProtoContractTests(unittest.TestCase):
+    def test_pocket_tts_engine_keeps_value_three_for_higgs(self) -> None:
+        self.assertEqual(voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS, 4)
+        self.assertNotIn(3, voice_pb2.SynthesisEngine.values())
+
     def test_synthesis_options_survive_serialization(self) -> None:
         request = voice_pb2.SynthesizeSpeechRequest(
             preset_speaker="baya", text_format=voice_pb2.SYNTHESIS_TEXT_FORMAT_SSML,

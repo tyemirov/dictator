@@ -9,6 +9,7 @@ from typing import Iterator
 import grpc
 
 from dictator.runtime import (
+    CanceledError,
     DependencyError,
     ProcessingError,
     ServiceRequestError,
@@ -45,6 +46,10 @@ class BaseServicer:
                 "dictator.grpc.request.deadline_exceeded",
                 "request deadline exceeded",
             )
+
+    def _request_ended(self, context: grpc.ServicerContext) -> bool:
+        time_remaining = context.time_remaining()
+        return not context.is_active() or (time_remaining is not None and time_remaining <= 0)
 
     def _require_auth(self, context: grpc.ServicerContext) -> None:
         expected = self.service_context.auth_token
@@ -103,6 +108,8 @@ class BaseServicer:
                     self._abort(context, grpc.StatusCode.INVALID_ARGUMENT, exc.code, str(exc))
                 except DependencyError as exc:
                     self._abort(context, grpc.StatusCode.FAILED_PRECONDITION, exc.code, str(exc))
+                except CanceledError as exc:
+                    self._abort(context, grpc.StatusCode.CANCELLED, exc.code, str(exc))
                 except ProcessingError as exc:
                     self._abort(context, grpc.StatusCode.INTERNAL, exc.code, str(exc))
                 except FileNotFoundError as exc:

@@ -2,14 +2,16 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
+import threading
 import unittest
+from unittest.mock import patch
 
 import grpc
 
 from dictator.audio.usage import InputAudioUsage
 from dictator.alignment.models import AlignTranscriptResult, AlignedWord
 from dictator.alignment.srt import build_srt
-from dictator.client import AlignmentClient, DiarizationClient, DictationClient, SubtitleClient
+from dictator.client import AlignmentClient, DiarizationClient, DictationClient, SubtitleClient, SynthesisClient
 from dictator.diarization.models import (
     DiarizeAudioResult,
     DiarizedUtterance,
@@ -18,7 +20,12 @@ from dictator.diarization.models import (
     SpeakerSegment,
 )
 from dictator.runtime import InflightLimiter, MetricsRegistry
-from dictator.runtime.jobs import DiarizationJobManager, LocalDiarizationJobStore
+from dictator.runtime.jobs import (
+    DiarizationJobManager,
+    LocalDiarizationJobStore,
+    LocalSynthesisJobStore,
+    SynthesisJobManager,
+)
 from dictator.speech.v1 import (
     alignment_pb2,
     alignment_pb2_grpc,
@@ -30,13 +37,19 @@ from dictator.speech.v1 import (
     subtitle_pb2_grpc,
     transcription_pb2,
     transcription_pb2_grpc,
+    voice_pb2,
+    voice_pb2_grpc,
 )
 from dictator.storage import LocalArtifactStore
 from dictator.subtitles.service import SubtitleService
+from dictator.synthesis.models import SynthesisEngine
+from dictator.synthesis.pocket import LANGUAGES
+from dictator.synthesis.service import SpeechSynthesisService
 from dictator.transport.grpc.config import ServerConfig
 from dictator.transport.grpc.server import build_server
 from dictator.transport.grpc.services import ServiceContext
 from dictator.transcription.models import TranscriptionResult, WordSegment
+from pocket_tts_fakes import PASSAGES, FakePocketBackend, use_real_packages
 
 
 class FakeTranscriptionService:
@@ -135,6 +148,8 @@ class FakeRuntime:
         self.transcription_service = FakeTranscriptionService()
         self.alignment_service = FakeAlignmentService()
         self.diarization_service = FakeDiarizationService()
+        self.pocket = FakePocketBackend()
+        self.synthesis_service = SpeechSynthesisService(backends={SynthesisEngine.POCKET_TTS: self.pocket})
 
     def get_transcription_service(self):
         return self.transcription_service
@@ -155,7 +170,7 @@ class FakeRuntime:
         raise NotImplementedError
 
     def get_synthesis_service(self):
-        raise NotImplementedError
+        return self.synthesis_service
 
     def get_whisper_model(self, model_size: str):
         return object()
@@ -167,12 +182,15 @@ class FakeRuntime:
 class GrpcTransportIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        use_real_packages(cls)
         cls._tmpdir = tempfile.TemporaryDirectory()
         artifact_root = Path(cls._tmpdir.name)
         cls._auth_metadata = (("x-dictator-token", "secret"),)
         artifact_store = LocalArtifactStore(artifact_root)
         execution_runtime = FakeRuntime()
         cls._limiter = InflightLimiter(4)
+        cls.artifact_store = artifact_store
+        cls.pocket = execution_runtime.pocket
         service_context = ServiceContext(
             artifact_store=artifact_store,
             execution_runtime=execution_runtime,
@@ -182,6 +200,13 @@ class GrpcTransportIntegrationTests(unittest.TestCase):
             download_chunk_bytes=2,
             diarization_job_manager=DiarizationJobManager(
                 job_store=LocalDiarizationJobStore(artifact_root / ".dictator-diarization-jobs"),
+                artifact_store=artifact_store,
+                execution_runtime=execution_runtime,
+                max_workers=1,
+                max_pending_jobs=4,
+            ),
+            synthesis_job_manager=SynthesisJobManager(
+                job_store=LocalSynthesisJobStore(artifact_root / ".dictator-synthesis-jobs"),
                 artifact_store=artifact_store,
                 execution_runtime=execution_runtime,
                 max_workers=1,
@@ -206,6 +231,7 @@ class GrpcTransportIntegrationTests(unittest.TestCase):
         cls.alignment_stub = alignment_pb2_grpc.AlignmentServiceStub(cls.channel)
         cls.subtitle_stub = subtitle_pb2_grpc.SubtitleServiceStub(cls.channel)
         cls.runtime_stub = runtime_pb2_grpc.RuntimeServiceStub(cls.channel)
+        cls.voice_stub = voice_pb2_grpc.VoiceServiceStub(cls.channel)
 
     @classmethod
     def tearDownClass(cls):
@@ -352,6 +378,143 @@ class GrpcTransportIntegrationTests(unittest.TestCase):
             exc.exception.code(),
             {grpc.StatusCode.DEADLINE_EXCEEDED, grpc.StatusCode.CANCELLED},
         )
+
+    def test_pocket_voice_discovery_combines_the_engine_and_language_filters(self):
+        client = SynthesisClient(self.channel, metadata=self._auth_metadata)
+        pocket = voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS
+        voices = client.list_synthesis_voices(synthesis_engine=pocket)
+        self.assertEqual([voice.language_code for voice in voices], list(LANGUAGES))
+        for voice in voices:
+            self.assertEqual((voice.voice_id, voice.is_default, voice.requires_reference_audio), ("narrator", True, False))
+            self.assertEqual((voice.native_sample_rate_hz, voice.default_sample_rate_hz), ((24000,), 24000))
+            filtered = client.list_synthesis_voices(synthesis_engine=pocket, language_code=voice.language_code)
+            self.assertEqual(filtered, (voice,))
+        every_voice = client.list_synthesis_voices()
+        self.assertEqual(len([voice for voice in every_voice if voice.synthesis_engine == pocket]), 4)
+        self.assertEqual(client.list_synthesis_voices(synthesis_engine=pocket, language_code="de"), ())
+        self.assertEqual(
+            {voice.synthesis_engine for voice in client.list_synthesis_voices(language_code="ru")},
+            {voice_pb2.SYNTHESIS_ENGINE_SILERO_RU, pocket},
+        )
+
+    def test_pocket_direct_requests_and_jobs_give_the_same_speech_in_four_languages(self):
+        client = SynthesisClient(self.channel, metadata=self._auth_metadata)
+        for language in LANGUAGES:
+            with self.subTest(language=language):
+                text = "\n\n".join(PASSAGES[language]["paragraphs"])
+                options = {
+                    "language_code": language,
+                    "synthesis_engine": voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS,
+                    "include_timeline": True,
+                }
+                direct = self.voice_stub.SynthesizeSpeech(
+                    voice_pb2.SynthesizeSpeechRequest(text=text, **options), metadata=self._auth_metadata
+                )
+                job = client.synthesize(
+                    text_artifact_id=self._upload_artifact("story.txt", text.encode()),
+                    preset_speaker="narrator",
+                    timeout_seconds=20,
+                    poll_interval_seconds=0.05,
+                    **options,
+                )
+                self.assertEqual(direct.chunk_count, len(PASSAGES[language]["utterances"]))
+                self.assertEqual(job.chunk_count, direct.chunk_count)
+                self.assertEqual(job.audio_duration_seconds, direct.audio_duration_seconds)
+                self.assertEqual(
+                    self.artifact_store.get_artifact(job.audio_artifact_id).sha256, direct.audio_artifact.sha256
+                )
+                self.assertEqual(" ".join(item.content for item in direct.timeline), " ".join(text.split()))
+                self.assertEqual(direct.timeline[-1].end_seconds, direct.audio_duration_seconds)
+                self.assertEqual(direct.resolved_audio_format.sample_rate_hz, 24000)
+
+    def test_pocket_rejects_incorrect_requests_in_both_operations(self):
+        started = len(self.pocket.workers)
+        jobs = len(list(self.artifact_store.root_dir.glob(".dictator-synthesis-jobs/*.json")))
+        for options in (
+            {"text": "Hello.", "language_code": ""},
+            {"text": "Hello.", "language_code": "de"},
+            {"text": "", "language_code": "en"},
+            {"text": "Hello.", "language_code": "en", "preset_speaker": "baya"},
+            {"text": "Hello.", "language_code": "en", "speaker_artifact_id": "sample"},
+            {"text": "Hello.", "language_code": "en", "speaker_transcript_text": "words"},
+            {"text": "<speak>Hello.</speak>", "language_code": "en"},
+            {"text": "Hello.", "language_code": "en", "max_duration_seconds": -5},
+            {"text": "Hello.", "language_code": "en", "max_duration_seconds": float("nan")},
+            {"text": "Hello.", "language_code": "en", "text_format": voice_pb2.SYNTHESIS_TEXT_FORMAT_SSML},
+        ):
+            request = voice_pb2.SynthesizeSpeechRequest(
+                synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS, **options
+            )
+            for operation in (self.voice_stub.SynthesizeSpeech, self.voice_stub.SubmitSynthesizeSpeechJob):
+                with self.subTest(options=options), self.assertRaises(grpc.RpcError) as raised:
+                    operation(request, metadata=self._auth_metadata)
+                self.assertEqual(raised.exception.code(), grpc.StatusCode.INVALID_ARGUMENT)
+        self.assertEqual(len(self.pocket.workers), started)
+        self.assertEqual(len(list(self.artifact_store.root_dir.glob(".dictator-synthesis-jobs/*.json"))), jobs)
+
+    def test_pocket_stops_at_the_deadline_and_when_the_client_cancels(self):
+        request = voice_pb2.SynthesizeSpeechRequest(
+            text="\n\n".join(["One sentence."] * 50),
+            language_code="en",
+            synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS,
+        )
+        for ending in ("deadline", "cancel"):
+            with self.subTest(ending=ending):
+                spoken = []
+                first_chunk, ended = threading.Event(), threading.Event()
+                speak = self.pocket.speak
+
+                def wait_for_the_end(language, text, should_stop):
+                    spoken.append(text)
+                    first_chunk.set()
+                    ended.wait(5)
+                    return speak(language, text, should_stop)
+
+                stored = {path.name for path in self.artifact_store.root_dir.iterdir()}
+                with patch.object(self.pocket, "speak", wait_for_the_end):
+                    call = self.voice_stub.SynthesizeSpeech.future(
+                        request, metadata=self._auth_metadata, timeout=0.3 if ending == "deadline" else 20
+                    )
+                    self.assertTrue(first_chunk.wait(5))
+                    if ending == "cancel":
+                        call.cancel()
+                    else:
+                        self.assertEqual(call.code(), grpc.StatusCode.DEADLINE_EXCEEDED)
+                    time.sleep(0.2)  # The server learns about the end of the request.
+                    ended.set()
+                    self.wait_until(lambda: self._limiter.inflight == 0)
+                self.assertEqual(len(spoken), 1)
+                self.assertEqual({path.name for path in self.artifact_store.root_dir.iterdir()}, stored)
+
+    def test_pocket_removes_speech_that_the_client_no_longer_wants(self):
+        stored = {path.name for path in self.artifact_store.root_dir.iterdir()}
+        finalizing, canceled = threading.Event(), threading.Event()
+        finalize = self.artifact_store.finalize_artifact
+
+        def finalize_after_cancel(reservation, **options):
+            finalizing.set()
+            canceled.wait(5)
+            time.sleep(0.2)  # The server learns about the end of the request.
+            return finalize(reservation, **options)
+
+        with patch.object(self.artifact_store, "finalize_artifact", finalize_after_cancel):
+            call = self.voice_stub.SynthesizeSpeech.future(
+                voice_pb2.SynthesizeSpeechRequest(
+                    text="Hello.", language_code="en", synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS
+                ),
+                metadata=self._auth_metadata,
+            )
+            self.assertTrue(finalizing.wait(5))
+            call.cancel()
+            canceled.set()
+            self.wait_until(lambda: self._limiter.inflight == 0)
+        self.assertEqual({path.name for path in self.artifact_store.root_dir.iterdir()}, stored)
+
+    def wait_until(self, condition):
+        limit = time.monotonic() + 5
+        while not condition():
+            self.assertLess(time.monotonic(), limit)
+            time.sleep(0.01)
 
     def test_dictation_client_returns_llm_proxy_shape(self):
         client = DictationClient(self.channel, metadata=self._auth_metadata, chunk_bytes=2)

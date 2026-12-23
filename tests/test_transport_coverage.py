@@ -182,7 +182,7 @@ class FakeSynthesisService:
             segments=(SpeechSegment("hello", 0.0, 0.4),),
         )
 
-    def synthesise_text(self, request, *, progress_callback=None):
+    def synthesise_text(self, request, *, progress_callback=None, should_stop=None):
         self.calls.append(request)
         tmpdir = Path(tempfile.mkdtemp())
         wav_path = tmpdir / "0000.wav"
@@ -438,7 +438,7 @@ class TransportCoverageTests(unittest.TestCase):
             with (
                 patch(
                     "dictator.audio.ffmpeg_ops.concat_normalise",
-                    side_effect=lambda inputs, dst, cap, target_sample_rate=0: dst.write_bytes(b"wav"),
+                    side_effect=lambda inputs, dst, cap, target_sample_rate=0, level_volume=True: dst.write_bytes(b"wav"),
                 ),
                 patch("dictator.synthesis.service.cleanup_synthesis_result") as cleanup,
             ):

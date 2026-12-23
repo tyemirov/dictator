@@ -54,13 +54,23 @@ def mp3_to_wav(
     audio_to_wav(src, dst, target_sample_rate=target_sample_rate)
 
 
-def _normalised_concat_stream(
-    inputs: Sequence[Path],
-    cap: float | None,
-):
-    streams = [ffmpeg.input(str(file_path)) for file_path in inputs]
-    audio = ffmpeg.concat(*[stream.audio for stream in streams], v=0, a=1)
-    audio = audio.filter("dynaudnorm")
+def _concat_script(inputs: Sequence[Path]) -> bytes:
+    """List the inputs for the ffmpeg concat demuxer.
+
+    The `file:` protocol is explicit because ffmpeg resolves a plain path against the location of the script.
+    """
+    quoted_paths = (str(file_path.resolve()).replace("'", r"'\''") for file_path in inputs)
+    return "".join(f"file 'file:{quoted_path}'\n" for quoted_path in quoted_paths).encode()
+
+
+def _normalised_concat_stream(cap: float | None, level_volume: bool = True):
+    """Read the files of a concat script from standard input.
+
+    The demuxer opens one file at a time, so the open-file limit does not bound the number of files.
+    """
+    audio = ffmpeg.input("pipe:", format="concat", safe=0, protocol_whitelist="file,pipe").audio
+    if level_volume:
+        audio = audio.filter("dynaudnorm")
     if cap is not None:
         audio = audio.filter("atrim", duration=cap)
     return audio
@@ -71,31 +81,36 @@ def concat_normalise(
     dst: Path,
     cap: float | None,
     target_sample_rate: int = TARGET_SAMPLE_RATE,
+    level_volume: bool = True,
 ) -> None:
-    """Concat WAV inputs and peak-normalise the result to -1 dBFS."""
+    """Concat WAV inputs of one sample format and peak-normalise the result to -1 dBFS.
+
+    `level_volume` also evens out the volume over time. Without it, one gain applies to the whole result.
+    """
     if not inputs:
         raise ValueError("inputs must not be empty")
 
+    script = _concat_script(inputs)
     detect = (
-        _normalised_concat_stream(inputs, cap)
+        _normalised_concat_stream(cap, level_volume)
         .filter("volumedetect")
         .output("null", f="null")
         .overwrite_output()
     )
-    _, stderr = detect.run(capture_stdout=True, capture_stderr=True)
+    _, stderr = detect.run(input=script, capture_stdout=True, capture_stderr=True)
     match = re.search(r"max_volume: (-?inf|[-\d.]+) dB", stderr.decode())
     if not match or match.group(1) == "-inf":
         gain_db = 0.0
     else:
         gain_db = -1.0 - float(match.group(1))
 
-    audio = _normalised_concat_stream(inputs, cap)
+    audio = _normalised_concat_stream(cap, level_volume)
     if abs(gain_db) > 1e-3:
         audio = audio.filter("volume", f"{gain_db}dB")
     (
         audio.output(str(dst), ar=target_sample_rate, ac=1, acodec="pcm_s16le")
         .overwrite_output()
-        .run(quiet=True)
+        .run(input=script, quiet=True)
     )
 
 

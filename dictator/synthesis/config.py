@@ -15,6 +15,7 @@ DEFAULT_SILERO_RU_MODEL_FILENAME = "v5_5_ru.pt"
 DEFAULT_SILERO_RU_DEFAULT_SPEAKER = "baya"
 DEFAULT_SILERO_RU_SAMPLE_RATE = 24_000
 DEFAULT_SILERO_RU_TEXT_CHAR_BUDGET = 900
+DEFAULT_POCKET_TTS_MAX_WORKERS = 4
 
 QWEN3_MODEL_ID_ENV = "DICTATOR_QWEN3_TTS_MODEL_ID"
 QWEN3_DTYPE_ENV = "DICTATOR_QWEN3_TTS_DTYPE"
@@ -26,6 +27,7 @@ SILERO_RU_MODEL_SHA256_ENV = "DICTATOR_SILERO_RU_MODEL_SHA256"
 SILERO_RU_DEFAULT_SPEAKER_ENV = "DICTATOR_SILERO_RU_DEFAULT_SPEAKER"
 SILERO_RU_SAMPLE_RATE_ENV = "DICTATOR_SILERO_RU_SAMPLE_RATE"
 SILERO_RU_TEXT_CHAR_BUDGET_ENV = "DICTATOR_SILERO_RU_TEXT_CHAR_BUDGET"
+POCKET_TTS_MAX_WORKERS_ENV = "DICTATOR_POCKET_TTS_MAX_WORKERS"
 
 
 def _positive_int_from_env(
@@ -45,11 +47,11 @@ def _positive_int_from_env(
     return value
 
 
-def _default_silero_ru_model_path(source: Mapping[str, str]) -> str:
+def _model_root_path(source: Mapping[str, str], *parts: str) -> str:
     model_root = source.get(MODEL_ROOT_ENV, "").strip()
     if not model_root:
         return ""
-    return str(os.path.join(model_root, "silero", DEFAULT_SILERO_RU_MODEL_FILENAME))
+    return str(os.path.join(model_root, *parts))
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,8 @@ class SynthesisConfig:
     silero_ru_default_speaker: str = DEFAULT_SILERO_RU_DEFAULT_SPEAKER
     silero_ru_sample_rate: int = DEFAULT_SILERO_RU_SAMPLE_RATE
     silero_ru_text_char_budget: int = DEFAULT_SILERO_RU_TEXT_CHAR_BUDGET
+    pocket_tts_model_root: str = ""
+    pocket_tts_max_workers: int = DEFAULT_POCKET_TTS_MAX_WORKERS
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "SynthesisConfig":
@@ -72,7 +76,7 @@ class SynthesisConfig:
         qwen3_dtype = source.get(QWEN3_DTYPE_ENV, "auto").strip().lower() or "auto"
         silero_ru_model_path = (
             source.get(SILERO_RU_MODEL_PATH_ENV, "").strip()
-            or _default_silero_ru_model_path(source)
+            or _model_root_path(source, "silero", DEFAULT_SILERO_RU_MODEL_FILENAME)
         )
         return cls(
             qwen3_model_id=source.get(QWEN3_MODEL_ID_ENV, DEFAULT_QWEN3_MODEL_ID).strip() or DEFAULT_QWEN3_MODEL_ID,
@@ -104,5 +108,11 @@ class SynthesisConfig:
                 source,
                 SILERO_RU_TEXT_CHAR_BUDGET_ENV,
                 DEFAULT_SILERO_RU_TEXT_CHAR_BUDGET,
+            ),
+            pocket_tts_model_root=_model_root_path(source, "pocket_tts"),
+            pocket_tts_max_workers=_positive_int_from_env(
+                source,
+                POCKET_TTS_MAX_WORKERS_ENV,
+                DEFAULT_POCKET_TTS_MAX_WORKERS,
             ),
         )

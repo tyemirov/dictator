@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = Path("dictator/speech/v1")
 OUTPUT = ROOT / PACKAGE
-SCHEMA_COMMIT = "cac7442c81a52142d769338b949f3b72363433dc"  # Dictator v2.0.4
+SCHEMA_COMMIT = "c3c05a912e289a1c8fba32d7999d3ebc9bfecaf7"  # F005: Pocket TTS
 
 
 def extract_schemas(destination: Path) -> list[str]:

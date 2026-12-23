@@ -156,7 +156,7 @@ class FakeSynthesisService:
         self.calls.append(kwargs)
         return self.result
 
-    def synthesise_text(self, request, *, progress_callback=None):
+    def synthesise_text(self, request, *, progress_callback=None, should_stop=None):
         self.calls.append(request)
         return self.result
 
@@ -406,7 +406,10 @@ class GrpcServicesUnitTests(unittest.TestCase):
         servicer = VoiceServiceServicer(self.context)
         self.runtime._synthesis_config = types.SimpleNamespace(silero_ru_default_speaker="xenia")
         voices = servicer.ListSynthesisVoices(
-            voice_pb2.ListSynthesisVoicesRequest(language_code="ru-RU"),
+            voice_pb2.ListSynthesisVoicesRequest(
+                language_code="ru-RU",
+                synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_SILERO_RU,
+            ),
             FakeContext(metadata=(("x-dictator-token", "secret"),)),
         ).voices
         self.assertEqual([voice.voice_id for voice in voices], ["aidar", "baya", "kseniya", "eugene", "xenia"])
@@ -565,7 +568,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
             )
 
         fake_ffmpeg_module = types.ModuleType("dictator.audio.ffmpeg_ops")
-        fake_ffmpeg_module.concat_normalise = lambda inputs, dst, cap, target_sample_rate=0: dst.write_bytes(b"wav")
+        fake_ffmpeg_module.concat_normalise = lambda inputs, dst, cap, target_sample_rate=0, level_volume=True: dst.write_bytes(b"wav")
         cleanup_calls = []
         fake_synthesis_service = types.ModuleType("dictator.synthesis.service")
         fake_synthesis_service.cleanup_synthesis_result = lambda result: cleanup_calls.append(result)

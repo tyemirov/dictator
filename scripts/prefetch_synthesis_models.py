@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 import shutil
 
@@ -13,6 +14,8 @@ from huggingface_hub import snapshot_download as hf_snapshot_download
 DEFAULT_QWEN3_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 DEFAULT_SILERO_RU_MODEL_URL = "https://models.silero.ai/models/tts/ru/v5_5_ru.pt"
 DEFAULT_SILERO_RU_MODEL_SHA256 = "50081637b602126ee06cb3bc8a744d25651d2da149ee8864b9a379bfdd934437"
+
+POCKET_TTS_CATALOG = Path(__file__).resolve().parents[1] / "dictator" / "synthesis" / "pocket" / "catalog.json"
 
 
 def _replace_dir(path: Path) -> None:
@@ -54,6 +57,23 @@ def prefetch_silero_ru(model_url: str, model_sha256: str, destination: Path) -> 
         )
 
 
+def prefetch_pocket_tts(catalog_path: Path, destination: Path) -> None:
+    import torch
+
+    for language, files in json.loads(catalog_path.read_text(encoding="utf-8")).items():
+        directory = destination / language
+        _replace_dir(directory)
+        for name, pinned in files.items():
+            path = directory / name
+            if "url" in pinned:
+                torch.hub.download_url_to_file(pinned["url"], str(path))
+            else:
+                shutil.copyfile(catalog_path.parent / pinned["bundled"], path)
+            digest = _sha256_file(path)
+            if digest != pinned["sha256"]:
+                raise RuntimeError(f"pocket_tts digest mismatch for {path}: expected {pinned['sha256']}, got {digest}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-root", required=True)
@@ -71,8 +91,9 @@ def main() -> int:
         args.silero_ru_model_sha256,
         output_root / "silero" / "v5_5_ru.pt",
     )
+    prefetch_pocket_tts(POCKET_TTS_CATALOG, output_root / "pocket_tts")
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())

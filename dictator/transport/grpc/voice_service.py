@@ -24,6 +24,9 @@ from dictator.synthesis.models import (
     SynthesisTextFormat,
 )
 from dictator.synthesis.config import DEFAULT_SILERO_RU_DEFAULT_SPEAKER
+from dictator.synthesis.pocket import LANGUAGES as POCKET_TTS_LANGUAGES
+from dictator.synthesis.pocket import NARRATOR, SAMPLE_RATE_HZ
+from dictator.synthesis.text import base_language_code
 from dictator.synthesis.workflow import (
     execute_synthesis_request,
     prepare_synthesis_request,
@@ -109,14 +112,15 @@ class VoiceServiceServicer(BaseServicer, voice_pb2_grpc.VoiceServiceServicer):
             return SynthesisEngine.QWEN3
         if engine_value == voice_pb2.SYNTHESIS_ENGINE_SILERO_RU:
             return SynthesisEngine.SILERO_RU
+        if engine_value == voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS:
+            return SynthesisEngine.POCKET_TTS
         if engine_value == voice_pb2.SYNTHESIS_ENGINE_UNSPECIFIED:
             if speaker_artifact_id.strip() or speaker_transcript_text.strip():
                 return SynthesisEngine.QWEN3
-            base_language = (language_code or "").strip().lower().replace("_", "-").split("-", 1)[0]
-            return SynthesisEngine.SILERO_RU if base_language == "ru" else SynthesisEngine.QWEN3
+            return SynthesisEngine.SILERO_RU if base_language_code(language_code) == "ru" else SynthesisEngine.QWEN3
         raise ValidationError(
             "dictator.grpc.voice.synthesis_engine_required",
-            "synthesis_engine must be QWEN3, SILERO_RU, or unspecified for language-based defaulting",
+            "synthesis_engine must be QWEN3, SILERO_RU, POCKET_TTS, or unspecified for language-based defaulting",
         )
 
     def _resolve_synthesis_text_format(self, request) -> SynthesisTextFormat:
@@ -139,20 +143,35 @@ class VoiceServiceServicer(BaseServicer, voice_pb2_grpc.VoiceServiceServicer):
         configured = getattr(synthesis_config, "silero_ru_default_speaker", "") if synthesis_config is not None else ""
         return (configured or DEFAULT_SILERO_RU_DEFAULT_SPEAKER).strip().lower()
 
-    def _matches_voice_discovery_filters(self, request, language_code: str) -> bool:
-        if request.synthesis_engine == voice_pb2.SYNTHESIS_ENGINE_QWEN3:
-            return False
-        if request.synthesis_engine not in (
-            voice_pb2.SYNTHESIS_ENGINE_UNSPECIFIED,
-            voice_pb2.SYNTHESIS_ENGINE_QWEN3,
-            voice_pb2.SYNTHESIS_ENGINE_SILERO_RU,
-        ):
-            raise ValidationError(
-                "dictator.grpc.voice.synthesis_engine_required",
-                "synthesis_engine must be QWEN3, SILERO_RU, or unspecified for voice discovery",
+    def _synthesis_voices(self) -> tuple[voice_pb2.SynthesisVoice, ...]:
+        default_speaker = self._voice_discovery_default_speaker()
+        silero_voices = tuple(
+            voice_pb2.SynthesisVoice(
+                synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_SILERO_RU,
+                language_code="ru",
+                voice_id=speaker,
+                display_name=SILERO_RU_VOICE_DISPLAY_NAMES.get(speaker, speaker),
+                is_default=speaker == default_speaker,
+                native_sample_rate_hz=SILERO_RU_NATIVE_SAMPLE_RATES,
+                default_sample_rate_hz=SILERO_RU_SYNTHESIS_AUDIO_FORMAT.sample_rate_hz,
+                requires_reference_audio=False,
             )
-        base_language = (request.language_code or "").strip().lower().replace("_", "-").split("-", 1)[0]
-        return not base_language or base_language == language_code
+            for speaker in SILERO_RU_SUPPORTED_SPEAKERS
+        )
+        narrators = tuple(
+            voice_pb2.SynthesisVoice(
+                synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS,
+                language_code=language,
+                voice_id=NARRATOR,
+                display_name="Narrator",
+                is_default=True,
+                native_sample_rate_hz=(SAMPLE_RATE_HZ,),
+                default_sample_rate_hz=SAMPLE_RATE_HZ,
+                requires_reference_audio=False,
+            )
+            for language in POCKET_TTS_LANGUAGES
+        )
+        return silero_voices + narrators
 
     def _resolve_prepared_synthesis_request(self, request):
         speaker_transcript_text = self._resolve_speaker_transcript_text(request)
@@ -179,22 +198,18 @@ class VoiceServiceServicer(BaseServicer, voice_pb2_grpc.VoiceServiceServicer):
 
     def ListSynthesisVoices(self, request, context):
         with self._request_scope(context, is_inquiry=True):
-            if not self._matches_voice_discovery_filters(request, "ru"):
-                return voice_pb2.ListSynthesisVoicesResponse()
-            default_speaker = self._voice_discovery_default_speaker()
+            if request.synthesis_engine not in voice_pb2.SynthesisEngine.values():
+                raise ValidationError(
+                    "dictator.grpc.voice.synthesis_engine_required",
+                    "synthesis_engine must be QWEN3, SILERO_RU, POCKET_TTS, or unspecified for voice discovery",
+                )
+            language = base_language_code(request.language_code)
             return voice_pb2.ListSynthesisVoicesResponse(
                 voices=[
-                    voice_pb2.SynthesisVoice(
-                        synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_SILERO_RU,
-                        language_code="ru",
-                        voice_id=speaker,
-                        display_name=SILERO_RU_VOICE_DISPLAY_NAMES.get(speaker, speaker),
-                        is_default=speaker == default_speaker,
-                        native_sample_rate_hz=SILERO_RU_NATIVE_SAMPLE_RATES,
-                        default_sample_rate_hz=SILERO_RU_SYNTHESIS_AUDIO_FORMAT.sample_rate_hz,
-                        requires_reference_audio=False,
-                    )
-                    for speaker in SILERO_RU_SUPPORTED_SPEAKERS
+                    voice
+                    for voice in self._synthesis_voices()
+                    if request.synthesis_engine in (voice_pb2.SYNTHESIS_ENGINE_UNSPECIFIED, voice.synthesis_engine)
+                    and language in ("", voice.language_code)
                 ],
             )
 
@@ -379,7 +394,11 @@ class VoiceServiceServicer(BaseServicer, voice_pb2_grpc.VoiceServiceServicer):
                 artifact_store=self.service_context.artifact_store,
                 execution_runtime=self.service_context.execution_runtime,
                 prepared=prepared,
+                should_stop=lambda: self._request_ended(context),
             )
+            if self._request_ended(context):
+                outcome.discard(self.service_context.artifact_store)
+                self._ensure_request_active(context)
             response = voice_pb2.SynthesizeSpeechResponse(
                 audio_artifact=self._artifact_ref(outcome.audio_record),
                 audio_duration_seconds=outcome.audio_duration_seconds,
