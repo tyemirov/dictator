@@ -78,19 +78,24 @@ class FfmpegOpsTests(unittest.TestCase):
 
         audio_to_wav.assert_called_once_with(Path("sample.mp3"), Path("sample.wav"), target_sample_rate=24000)
 
-    def test_normalised_concat_stream_applies_concat_norm_and_cap(self):
-        inputs = [_FakeAudioStream("a"), _FakeAudioStream("b")]
-        concat_stream = _FakeAudioStream("concat")
-        with (
-            patch.object(ffmpeg_ops.ffmpeg, "input", side_effect=inputs, create=True),
-            patch.object(ffmpeg_ops.ffmpeg, "concat", return_value=concat_stream, create=True) as concat_mock,
+    def test_normalised_concat_stream_reads_a_script_and_applies_norm_and_cap(self):
+        for level_volume, filters in (
+            (True, [("dynaudnorm", (), {}), ("atrim", (), {"duration": 3.0})]),
+            (False, [("atrim", (), {"duration": 3.0})]),
         ):
-            result = ffmpeg_ops._normalised_concat_stream([Path("a.wav"), Path("b.wav")], cap=3.0)
+            with (
+                self.subTest(level_volume=level_volume),
+                patch.object(ffmpeg_ops.ffmpeg, "input", return_value=_FakeAudioStream(), create=True) as open_input,
+            ):
+                result = ffmpeg_ops._normalised_concat_stream(cap=3.0, level_volume=level_volume)
+                self.assertEqual(result.filters, filters)
+                open_input.assert_called_once_with(
+                    "pipe:", format="concat", safe=0, protocol_whitelist="file,pipe"
+                )
 
-        self.assertIs(result, concat_stream)
-        concat_mock.assert_called_once()
-        self.assertEqual(concat_stream.filters[0][0], "dynaudnorm")
-        self.assertEqual(concat_stream.filters[1], ("atrim", (), {"duration": 3.0}))
+    def test_concat_script_quotes_absolute_paths(self):
+        script = ffmpeg_ops._concat_script([Path("/audio/a.wav"), Path("/audio/it's.wav")])
+        self.assertEqual(script, b"file 'file:/audio/a.wav'\nfile 'file:/audio/it'\\''s.wav'\n")
 
     def test_concat_normalise_rejects_empty_input(self):
         with self.assertRaisesRegex(ValueError, "must not be empty"):
@@ -105,6 +110,8 @@ class FfmpegOpsTests(unittest.TestCase):
         self.assertIn(("volume", ("2.0dB",), {}), audio_stream.filters)
         self.assertEqual(audio_stream.output_args[1]["ar"], 24000)
         self.assertTrue(audio_stream.overwrite_called)
+        script = ffmpeg_ops._concat_script([Path("a.wav")])
+        self.assertEqual([stream.run_kwargs["input"] for stream in (detect_stream, audio_stream)], [script, script])
 
     def test_concat_normalise_skips_volume_when_peak_missing_or_negative_infinity(self):
         for stderr in (b"", b"max_volume: -inf dB"):

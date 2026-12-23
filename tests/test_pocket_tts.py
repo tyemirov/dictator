@@ -3,6 +3,7 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
+import resource
 import signal
 import struct
 import sys
@@ -369,6 +370,16 @@ class PocketBackendTests(unittest.TestCase):
         self.assertEqual([item.language for item in pool.workers], ["en"])
         self.assertEqual(pool._waiting, {})
 
+    def test_a_language_takes_surplus_idle_processes_from_another_language(self):
+        pool = FakePocketBackend(max_workers=4)
+        for busy in [pool._acquire("fr", never_stop) for _ in range(4)]:
+            pool._release("fr", busy)
+        first = pool._acquire("en", never_stop)
+        second = pool._acquire("en", never_stop)
+        self.assertIsNot(first, second)
+        self.assertEqual(pool._live, {"fr": 2, "en": 2})
+        self.assertIsNone(pool._usable_worker("en"))  # Both languages keep two processes.
+
     def test_languages_in_use_at_the_same_time_keep_their_models(self):
         for languages in (("en", "en", "fr", "fr", "ru"), ("en", "en", "en", "en", "ru"), ("en", "en", "fr", "es", "ru")):
             pool = FakePocketBackend(max_workers=4)
@@ -477,6 +488,14 @@ class PocketWorkflowTests(unittest.TestCase):
             stored = np.frombuffer(audio.readframes(audio.getnframes()), "<i2") / 32768
         self.assertAlmostEqual(np.abs(stored).max(), 10 ** (-1 / 20), delta=0.01)
         np.testing.assert_allclose(stored, spoken * (np.abs(stored).max() / np.abs(spoken).max()), atol=0.002)
+
+    def test_the_number_of_utterances_can_exceed_the_open_file_limit(self):
+        limits = resource.getrlimit(resource.RLIMIT_NOFILE)
+        self.addCleanup(resource.setrlimit, resource.RLIMIT_NOFILE, limits)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (256, limits[1]))
+        outcome = self.execute(self.prepare(text="One.\n\n" * 300))
+        self.assertEqual(outcome.chunk_count, 300)
+        self.assertEqual(wav_info(outcome.audio_record.path)[3], 300 * 2400)
 
     def test_the_duration_limit_keeps_whole_utterances(self):
         text = "\n\n".join(PASSAGES["fr"]["paragraphs"])
