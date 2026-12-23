@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Features ✨
+- Added Pocket TTS with one female narrator for English, French, Spanish, and Russian. A request selects it with `SYNTHESIS_ENGINE_POCKET_TTS` and needs no reference sample.
 - Added Silero Russian SSML synthesis support via `SYNTHESIS_TEXT_FORMAT_SSML`, including `<break>`, `<prosody>`, `<p>`, and `<s>` performance controls.
 
 ### Improvements ⚙️
@@ -11,6 +12,7 @@
 - Made release preparation, GitHub publication, and container artifact publication repository-owned and immutable, with deployment remaining a separate operator action.
 
 ### Bug Fixes 🐛
+- Stopped synthesis with each engine after a cancellation, or after the deadline of a direct request. The service removes the incomplete output.
 - Changed synchronous diarization to return a typed job-required gRPC status before the hosted proxy deadline.
 
 ### Testing 🧪
