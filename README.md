@@ -421,6 +421,30 @@ optional arguments
 
 ---
 
+## Tests
+
+The unit suite is in `tests/`. Pull requests and pushes to `master` run it in GitHub Actions.
+
+```bash
+make test
+make test TEST_PATTERN=test_pocket_tts.py
+```
+
+The integration suite is in `tests/integration/`. It contains the tests that use a running gRPC or HTTP server,
+a Pocket TTS model process, or the Makefile lifecycle targets. The lifecycle test needs Go.
+Select tests by module, class, or method name. Separate multiple names with spaces.
+
+```bash
+make test-integration INTEGRATION_TESTS=test_grpc_health_integration
+make test-integration INTEGRATION_TESTS="test_grpc_transport_integration.GrpcTransportIntegrationTests.test_auth_is_required"
+```
+
+`make test-integration` without `INTEGRATION_TESTS` runs the complete integration suite.
+`make coverage` runs both suites and requires 100% combined coverage. `make ci` runs `make proto-check` and `make coverage`.
+FWD runs `make ci` during `make deploy`. For other work, use `make test` and selected integration tests.
+
+---
+
 ## Dependencies
 
 * **Python 3.11.8** (via pyenv; see “0 Prerequisites”)
