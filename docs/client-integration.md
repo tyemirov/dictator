@@ -340,9 +340,11 @@ Rules:
 - Qwen3 voice cloning requires `speaker_artifact_id` and `speaker_transcript_text`
 - Silero Russian TTS uses preset speakers returned by `list_synthesis_voices(...)`, defaults to `baya`, and currently accepts `aidar`, `baya`, `kseniya`, `eugene`, or `xenia`
 - Silero Russian TTS accepts SSML text with `<speak>`, `<break>`, `<prosody>`, `<p>`, and `<s>`; SSML can be requested explicitly with `text_format=SYNTHESIS_TEXT_FORMAT_SSML`, and omitted text format auto-detects a `<speak>` root for Silero only
+- Pocket TTS is used only when `synthesis_engine` is `SYNTHESIS_ENGINE_POCKET_TTS`. See [Pocket TTS](#pocket-tts).
 - set exactly one of `text` or `text_artifact_id`
+- after a client cancels, or the deadline of a direct request passes, synthesis stops before the next chunk. The service removes the incomplete output.
 - omitted `audio_format` resolves to WAV / PCM signed 16-bit little-endian / 24000 Hz / mono / 16-bit
-- Qwen3 and Silero Russian TTS accept a positive `audio_format.sample_rate_hz`; generated chunks are resampled to the requested output rate
+- Qwen3, Silero Russian TTS, and Pocket TTS accept a positive `audio_format.sample_rate_hz`; generated chunks are resampled to the requested output rate
 - unsupported requested output formats fail validation instead of silently returning another format
 
 Result:
@@ -403,7 +405,10 @@ from dictator.speech.v1 import voice_pb2
 
 channel = grpc.insecure_channel("127.0.0.1:50051")
 client = SynthesisClient(channel, metadata=(("x-dictator-token", token),))
-voices = client.list_synthesis_voices(language_code="ru")
+voices = client.list_synthesis_voices(
+    language_code="ru",
+    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_SILERO_RU,
+)
 print([voice.voice_id for voice in voices])  # ["aidar", "baya", "kseniya", "eugene", "xenia"]
 result = client.synthesize(
     text="Привет от Диктатора.",
@@ -424,6 +429,68 @@ result = client.synthesize(
     text_format=voice_pb2.SYNTHESIS_TEXT_FORMAT_SSML,
 )
 print(result.audio_artifact_id)
+```
+
+#### Pocket TTS
+
+Pocket TTS has one female narrator in English, French, Spanish, and Russian.
+It needs no reference sample and no external speech service.
+
+- `synthesis_engine`: required. A request without an engine keeps the default selection, which is never Pocket TTS.
+- `language_code`: required. The base language must be `en`, `fr`, `es`, or `ru`.
+- `preset_speaker`: optional. The only value is `narrator`. Send it together with `synthesis_engine`. Without the engine, Silero rejects it.
+- The service rejects SSML, `speaker_artifact_id`, and `speaker_transcript_text` with `INVALID_ARGUMENT`.
+- Separate paragraphs with a blank line. A chunk never crosses a paragraph boundary.
+- The service adds no pause between chunks. The timeline contains the original words.
+- `max_duration_seconds` keeps complete chunks and omits the first chunk that does not fit.
+- In Russian text, write numbers and Latin names in Russian words. The Russian model does not support digits or Latin letters. Acute accents and `ё` in the text set the pronunciation.
+
+List the voices, then synthesize with each language:
+
+```python
+import grpc
+
+from dictator.client import SynthesisClient
+from dictator.speech.v1 import artifacts_pb2, artifacts_pb2_grpc, voice_pb2
+
+metadata = (("x-dictator-token", token),)
+channel = grpc.insecure_channel("127.0.0.1:50051")
+client = SynthesisClient(channel, metadata=metadata)
+artifact_stub = artifacts_pb2_grpc.ArtifactServiceStub(channel)
+pocket_tts = voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS
+
+for voice in client.list_synthesis_voices(synthesis_engine=pocket_tts):
+    print(voice.language_code, voice.voice_id)  # "narrator" for en, fr, es, and ru
+
+texts = {
+    "en": "Good evening. The door is open.",
+    "fr": "Bonsoir. La porte est ouverte.",
+    "es": "Buenas noches. La puerta está abierta.",
+    "ru": "Добрый вечер. Дверь открыта.",
+}
+for language, text in texts.items():
+    result = client.synthesize(text=text, language_code=language, synthesis_engine=pocket_tts)
+    chunks = artifact_stub.DownloadArtifact(
+        artifacts_pb2.DownloadArtifactRequest(artifact_id=result.audio_artifact_id),
+        metadata=metadata,
+    )
+    with open(f"{language}.wav", "wb") as audio:
+        for chunk in chunks:
+            audio.write(chunk.content)
+```
+
+Use a job for a long text:
+
+```python
+job = client.submit_synthesize_job(
+    text=story,
+    language_code="fr",
+    synthesis_engine=pocket_tts,
+    preset_speaker="narrator",
+    include_timeline=True,
+)
+result = client.wait_for_synthesis_job(job.job_id).result
+print(result.audio_duration_seconds, result.chunk_count, result.timeline_artifact_id)
 ```
 
 ### Alignment
