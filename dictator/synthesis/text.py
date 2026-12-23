@@ -16,6 +16,16 @@ def clean(text: str) -> str:
     return " ".join(text.split())
 
 
+def looks_like_ssml(text: str) -> bool:
+    """Tell whether the text has a <speak> root, also after a byte-order mark or an XML declaration."""
+    return re.match(r"\ufeff?\s*(?:<[?!][^>]*>\s*)*<speak\b", text, re.IGNORECASE) is not None
+
+
+def base_language_code(language_code: str) -> str:
+    """Return the base language of a code such as `en-US` or `en_US`."""
+    return language_code.strip().lower().replace("_", "-").split("-", 1)[0]
+
+
 def split_into_sentences(text: str) -> List[str]:
     """Return sentences including their terminal punctuation."""
     return [

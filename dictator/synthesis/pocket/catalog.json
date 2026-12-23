@@ -1,0 +1,92 @@
+{
+  "en": {
+    "model.safetensors": {
+      "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english/model.safetensors",
+      "bytes": 219029196,
+      "sha256": "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d",
+      "license": "CC-BY-4.0"
+    },
+    "tokenizer.json": {
+      "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/00eac05ed3d16bdc3f6b5d598874019c34a89214/languages/english/tokenizer.json",
+      "bytes": 245020,
+      "sha256": "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687",
+      "license": "CC-BY-4.0"
+    },
+    "voice.bin": {
+      "bundled": "voices/en.bin",
+      "version": "TellTale F041, Pocket TTS 4.0.1 export",
+      "bytes": 2916925,
+      "sha256": "0c22f1a54fc75e774bed7526a04997908c83133c1711eb8377a452f45d0cccbc",
+      "license": "CC-BY-4.0"
+    }
+  },
+  "fr": {
+    "model.safetensors": {
+      "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/french/model.safetensors",
+      "bytes": 219029196,
+      "sha256": "56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699",
+      "license": "CC-BY-4.0"
+    },
+    "tokenizer.json": {
+      "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/8843db76457a91db32077edf8dfcd1c0e3e755fd/languages/french/tokenizer.json",
+      "bytes": 246403,
+      "sha256": "6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f",
+      "license": "CC-BY-4.0"
+    },
+    "voice.bin": {
+      "bundled": "voices/fr.bin",
+      "version": "TellTale F041, Pocket TTS 4.0.1 export",
+      "bytes": 2918376,
+      "sha256": "6282268cbde0d6f77c0dc6b2690e3b15d7722da71b7982f3f7750ffe99fcbd81",
+      "license": "CC-BY-4.0"
+    }
+  },
+  "es": {
+    "model.safetensors": {
+      "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/1e08e6a23401048648a9fdcfde2f89348215c2a7/languages/spanish/model.safetensors",
+      "bytes": 219029196,
+      "sha256": "c4988ff376692f2ab1e85b17350755b08f16e49c0b5f0de8b271efa9abd71de7",
+      "license": "CC-BY-4.0"
+    },
+    "tokenizer.json": {
+      "url": "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/4e1e0a3e611c51c0b4ed8174fc10f32a54644303/languages/spanish/tokenizer.json",
+      "bytes": 246610,
+      "sha256": "9ade09bbdc64ab2b59952b90773fa0890b780ece4fd5aef0d36a00c6ad5f0531",
+      "license": "CC-BY-4.0"
+    },
+    "voice.bin": {
+      "bundled": "voices/es.bin",
+      "version": "TellTale F041, Pocket TTS 4.0.1 export",
+      "bytes": 2918753,
+      "sha256": "a7447e8833d20df1ce23da7e5e32d8db0603b37cc26f9dbd9a177ae293c98086",
+      "license": "CC-BY-4.0"
+    }
+  },
+  "ru": {
+    "model.safetensors": {
+      "url": "https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU/resolve/33f6c328d62c4da5c1227bbe081e89b574a6183a/model_slow.safetensors",
+      "bytes": 438033312,
+      "sha256": "22dca559214b5acc220caa4e25179927465ecee310b41aa730481d6c9467359f",
+      "license": "CC-BY-4.0"
+    },
+    "tokenizer.model": {
+      "url": "https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU/resolve/33f6c328d62c4da5c1227bbe081e89b574a6183a/tokenizer.model",
+      "bytes": 316834,
+      "sha256": "95d0b8e61951408c7744e09fb5b87ff8e318612b0c8168cc593ea0a812f34f81",
+      "license": "CC-BY-4.0"
+    },
+    "config.yaml": {
+      "url": "https://huggingface.co/ArtShtorm/Shtorm-PocketTTS-RU/resolve/33f6c328d62c4da5c1227bbe081e89b574a6183a/config_slow.yaml",
+      "bytes": 1219,
+      "sha256": "8903b87f17ea9f05c0459e8962510d58e0e0d4cf70466e92b569d78df511366f",
+      "license": "CC-BY-4.0"
+    },
+    "voice.bin": {
+      "bundled": "voices/ru.bin",
+      "version": "TellTale F041, Pocket TTS 4.0.1 export",
+      "bytes": 3656825,
+      "sha256": "d887de3a97d74f9670f5d1ead5d68e1614c45254060db26cbf5976be1b2a3ce4",
+      "license": "CC-BY-4.0 AND MIT"
+    }
+  }
+}

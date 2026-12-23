@@ -1017,6 +1017,9 @@ class SynthesisJobManager(_QueuedJobManager[PreparedSynthesisRequest, SynthesisJ
                 estimated_total_chunks=estimated_total_chunks,
             )
 
+        def canceled() -> bool:
+            return self.job_store.get(job_id).state == SynthesisJobState.CANCELED
+
         try:
             self.job_store.update(
                 job_id,
@@ -1028,6 +1031,7 @@ class SynthesisJobManager(_QueuedJobManager[PreparedSynthesisRequest, SynthesisJ
                 execution_runtime=self.execution_runtime,
                 prepared=prepared,
                 progress_callback=update_progress,
+                should_stop=canceled,
             )
         except DictatorError as exc:
             self.job_store.update(
@@ -1047,7 +1051,7 @@ class SynthesisJobManager(_QueuedJobManager[PreparedSynthesisRequest, SynthesisJ
                 error_message=str(exc),
             )
         else:
-            self.job_store.update(
+            record = self.job_store.update(
                 job_id,
                 state=SynthesisJobState.SUCCEEDED.value,
                 finished_at_unix_seconds=time.time(),
@@ -1059,6 +1063,8 @@ class SynthesisJobManager(_QueuedJobManager[PreparedSynthesisRequest, SynthesisJ
                 estimated_total_chunks=outcome.chunk_count,
                 completed_chunks=outcome.chunk_count,
             )
+            if record.state == SynthesisJobState.CANCELED:
+                outcome.discard(self.artifact_store)
         finally:
             with self._lock:
                 self._pending_jobs -= 1

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import logging
 from pathlib import Path
@@ -11,7 +12,7 @@ import threading
 from typing import Callable, Mapping, Protocol, Sequence
 import xml.etree.ElementTree as ET
 
-from dictator.runtime import DependencyError, ValidationError
+from dictator.runtime import CanceledError, DependencyError, ValidationError
 
 from .config import (
     DEFAULT_QWEN3_MODEL_ID,
@@ -35,7 +36,9 @@ from .models import (
     SynthesisResult,
     SynthesisTextFormat,
 )
-from .text import clean, join_synthesis_units, split_into_sentences
+from .pocket.backend import PocketTTSBackend
+from .stop import StopCheck, never_stop
+from .text import base_language_code, clean, join_synthesis_units, looks_like_ssml, split_into_sentences
 
 QWEN3_LANGUAGE_NAMES = {
     "ar": "Arabic",
@@ -82,7 +85,7 @@ class SynthesisBackend(Protocol):
 
     engine: SynthesisEngine
 
-    def open_session(self, request: SynthesisRequest) -> SynthesisSession:
+    def open_session(self, request: SynthesisRequest, should_stop: StopCheck = never_stop) -> SynthesisSession:
         ...
 
 
@@ -100,11 +103,6 @@ def _qwen3_language_name(language_code: str) -> str:
 
 def _sentence_units(text: str) -> tuple[str, ...]:
     return tuple(sentence.strip() for sentence in split_into_sentences(text) if sentence.strip())
-
-
-def _base_language_code(language_code: str) -> str:
-    normalized = (language_code or "").strip().lower().replace("_", "-")
-    return normalized.split("-", 1)[0]
 
 
 def _pack_text_units_by_chars(units: Sequence[str], char_budget: int) -> tuple[SynthesisChunk, ...]:
@@ -125,10 +123,6 @@ def _pack_text_units_by_chars(units: Sequence[str], char_budget: int) -> tuple[S
 
 def _xml_local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if tag.startswith("{") else tag
-
-
-def _looks_like_ssml(text: str) -> bool:
-    return text.lstrip().lower().startswith("<speak")
 
 
 def _validate_silero_ssml(text: str) -> ET.Element:
@@ -338,7 +332,7 @@ class Qwen3TTSBackend:
             x_vector_only_mode=False,
         )
 
-    def open_session(self, request: SynthesisRequest) -> SynthesisSession:
+    def open_session(self, request: SynthesisRequest, should_stop: StopCheck = never_stop) -> SynthesisSession:
         if request.text_format == SynthesisTextFormat.SSML:
             raise ValidationError(
                 "dictator.synthesis.qwen3.text_format_unsupported",
@@ -398,7 +392,7 @@ class SileroRuSynthesisSession:
 
     def _uses_ssml(self, text: str) -> bool:
         return self._text_format == SynthesisTextFormat.SSML or (
-            self._text_format == SynthesisTextFormat.AUTO and _looks_like_ssml(text)
+            self._text_format == SynthesisTextFormat.AUTO and looks_like_ssml(text)
         )
 
     def build_chunks(self, text: str) -> Sequence[SynthesisChunk]:
@@ -633,8 +627,8 @@ class SileroRuTTSBackend:
                 self._model = model
         return self._model
 
-    def open_session(self, request: SynthesisRequest) -> SynthesisSession:
-        if _base_language_code(request.language_code) != SILERO_RU_LANGUAGE_CODE:
+    def open_session(self, request: SynthesisRequest, should_stop: StopCheck = never_stop) -> SynthesisSession:
+        if base_language_code(request.language_code) != SILERO_RU_LANGUAGE_CODE:
             raise ValidationError(
                 "dictator.synthesis.silero_ru.language_unsupported",
                 f"silero_ru synthesis requires language_code='ru', got {request.language_code!r}",
@@ -648,28 +642,36 @@ class SileroRuTTSBackend:
         )
 
 
+def build_synthesis_backends(config: SynthesisConfig) -> dict[SynthesisEngine, SynthesisBackend]:
+    """Build the registry of all speech synthesis engines. Each engine loads its models on first use."""
+    return {
+        SynthesisEngine.QWEN3: Qwen3TTSBackend(
+            model_id=config.qwen3_model_id,
+            dtype=config.qwen3_dtype,
+            text_token_budget=config.qwen3_text_token_budget,
+        ),
+        SynthesisEngine.SILERO_RU: SileroRuTTSBackend(
+            model_path=config.silero_ru_model_path,
+            model_url=config.silero_ru_model_url,
+            model_sha256=config.silero_ru_model_sha256,
+            default_speaker=config.silero_ru_default_speaker,
+            sample_rate=config.silero_ru_sample_rate,
+            text_char_budget=config.silero_ru_text_char_budget,
+        ),
+        SynthesisEngine.POCKET_TTS: PocketTTSBackend(
+            model_root=config.pocket_tts_model_root,
+            max_workers=config.pocket_tts_max_workers,
+        ),
+    }
+
+
 class SpeechSynthesisService:
     """Service layer for request-safe speech synthesis."""
 
     def __init__(self, backends: Mapping[SynthesisEngine, SynthesisBackend] | None = None) -> None:
-        if backends is None:
-            synthesis_config = SynthesisConfig.from_env()
-            backends = {
-                SynthesisEngine.QWEN3: Qwen3TTSBackend(
-                    model_id=synthesis_config.qwen3_model_id,
-                    dtype=synthesis_config.qwen3_dtype,
-                    text_token_budget=synthesis_config.qwen3_text_token_budget,
-                ),
-                SynthesisEngine.SILERO_RU: SileroRuTTSBackend(
-                    model_path=synthesis_config.silero_ru_model_path,
-                    model_url=synthesis_config.silero_ru_model_url,
-                    model_sha256=synthesis_config.silero_ru_model_sha256,
-                    default_speaker=synthesis_config.silero_ru_default_speaker,
-                    sample_rate=synthesis_config.silero_ru_sample_rate,
-                    text_char_budget=synthesis_config.silero_ru_text_char_budget,
-                ),
-            }
-        self.backends = dict(backends)
+        self.backends = dict(
+            build_synthesis_backends(SynthesisConfig.from_env()) if backends is None else backends
+        )
 
     def _resolve_backend(self, engine: SynthesisEngine) -> SynthesisBackend:
         backend = self.backends.get(engine)
@@ -687,14 +689,41 @@ class SpeechSynthesisService:
         chunks: Sequence[SynthesisChunk],
         cap_seconds: float | None,
         progress_callback: ProgressCallback | None = None,
+        should_stop: StopCheck = never_stop,
+        silence_seconds: float = INTER_CHUNK_SILENCE_SECONDS,
     ) -> SynthesisResult:
         if not chunks:
             raise ValueError("No text chunks provided")
+        temp_dir = Path(tempfile.mkdtemp(prefix="dictator_tts_"))
+        try:
+            return self._write_chunks(
+                temp_dir=temp_dir,
+                session=session,
+                chunks=chunks,
+                cap_seconds=cap_seconds,
+                progress_callback=progress_callback,
+                should_stop=should_stop,
+                silence_seconds=silence_seconds,
+            )
+        except BaseException:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            raise
+
+    def _write_chunks(
+        self,
+        *,
+        temp_dir: Path,
+        session: SynthesisSession,
+        chunks: Sequence[SynthesisChunk],
+        cap_seconds: float | None,
+        progress_callback: ProgressCallback | None,
+        should_stop: StopCheck,
+        silence_seconds: float,
+    ) -> SynthesisResult:
         estimated_total_chunks = len(chunks)
         if progress_callback is not None:
             progress_callback(0, estimated_total_chunks)
 
-        temp_dir = Path(tempfile.mkdtemp(prefix="dictator_tts_"))
         wav_paths: list[Path] = []
         segments: list[SpeechSegment] = []
         elapsed = 0.0
@@ -705,12 +734,14 @@ class SpeechSynthesisService:
         while pending_chunks:
             if cap_seconds is not None and elapsed >= cap_seconds:
                 break
+            if should_stop():
+                raise CanceledError("dictator.synthesis.canceled", "speech synthesis was canceled")
 
             chunk = pending_chunks.pop(0)
             wav_path = temp_dir / f"{chunk_index:04d}.wav"
             generated_chunk = session.synthesise_chunk(_render_synthesis_text(chunk))
             duration_seconds = generated_chunk.duration_seconds
-            leading_silence_seconds = INTER_CHUNK_SILENCE_SECONDS if wav_paths else 0.0
+            leading_silence_seconds = silence_seconds if wav_paths else 0.0
             total_duration_seconds = leading_silence_seconds + duration_seconds
             previous_duration = total_duration_seconds
 
@@ -777,27 +808,21 @@ class SpeechSynthesisService:
         request: SynthesisRequest,
         *,
         progress_callback: ProgressCallback | None = None,
+        should_stop: StopCheck = never_stop,
     ) -> SynthesisResult:
-        cleaned_text = clean(request.text)
-        normalized_request = SynthesisRequest(
-            engine=request.engine,
-            speaker_wav=request.speaker_wav,
-            text=cleaned_text,
-            language_code=request.language_code,
-            cap_seconds=request.cap_seconds,
-            speaker_artifact_id=request.speaker_artifact_id,
-            speaker_transcript_text=request.speaker_transcript_text,
-            preset_speaker=request.preset_speaker,
-            audio_format=request.audio_format,
-            text_format=request.text_format,
-        )
-        session = self._resolve_backend(normalized_request.engine).open_session(normalized_request)
-        chunks = tuple(session.build_chunks(cleaned_text))
+        # Pocket TTS has its own text rules. They need the paragraphs and the
+        # `…` characters that clean() removes, and they set the pauses.
+        own_text_rules = request.engine == SynthesisEngine.POCKET_TTS
+        prepared = request if own_text_rules else replace(request, text=clean(request.text))
+        session = self._resolve_backend(prepared.engine).open_session(prepared, should_stop)
+        chunks = tuple(session.build_chunks(prepared.text))
         return self._synthesise_chunks(
             session=session,
             chunks=chunks,
             cap_seconds=request.cap_seconds,
             progress_callback=progress_callback,
+            should_stop=should_stop,
+            silence_seconds=0.0 if own_text_rules else INTER_CHUNK_SILENCE_SECONDS,
         )
 
 

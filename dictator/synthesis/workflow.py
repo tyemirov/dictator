@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 from pathlib import Path
 
-from dictator.runtime import ValidationError
+from dictator.runtime import CanceledError, ValidationError
 from dictator.storage import ArtifactAudioMetadata, ArtifactRecord, LocalArtifactStore
 
 from .models import (
@@ -17,6 +18,11 @@ from .models import (
     SynthesisRequest,
     SynthesisTextFormat,
 )
+from .pocket import LANGUAGES as POCKET_TTS_LANGUAGES
+from .pocket import NARRATOR
+from .pocket.text import has_speech
+from .stop import StopCheck, never_stop
+from .text import base_language_code, looks_like_ssml
 
 
 @dataclass(frozen=True)
@@ -40,6 +46,45 @@ class SynthesisExecutionOutcome:
     timeline_artifact_id: str | None
     timeline_segments: tuple[dict[str, float | str], ...]
 
+    def discard(self, artifact_store: LocalArtifactStore) -> None:
+        """Remove the artifacts of a result that the client does not get."""
+        for artifact_id in filter(None, (self.audio_record.artifact_id, self.timeline_artifact_id)):
+            artifact_store.delete_artifact(artifact_id)
+
+
+def _resolve_pocket_tts_language(
+    *,
+    language_code: str,
+    speaker_artifact_id: str,
+    speaker_transcript_text: str | None,
+    preset_speaker: str | None,
+    text_format: SynthesisTextFormat,
+) -> str:
+    """Check the options of a Pocket TTS request and return its base language."""
+    language = base_language_code(language_code)
+    if language not in POCKET_TTS_LANGUAGES:
+        raise ValidationError(
+            "dictator.synthesis.pocket_tts.language_unsupported",
+            f"pocket_tts requires a language_code of {', '.join(POCKET_TTS_LANGUAGES)}; got {language_code!r}",
+        )
+    if speaker_artifact_id or speaker_transcript_text:
+        raise ValidationError(
+            "dictator.synthesis.pocket_tts.reference_unsupported",
+            "pocket_tts does not accept speaker_artifact_id or speaker_transcript_text",
+        )
+    if preset_speaker not in (None, NARRATOR):
+        raise ValidationError(
+            "dictator.synthesis.pocket_tts.speaker_unsupported",
+            f"pocket_tts preset_speaker must be {NARRATOR!r}",
+        )
+    if text_format == SynthesisTextFormat.SSML:
+        raise _pocket_tts_ssml_error()
+    return language
+
+
+def _pocket_tts_ssml_error() -> ValidationError:
+    return ValidationError("dictator.synthesis.pocket_tts.ssml_unsupported", "pocket_tts accepts plain text only")
+
 
 def prepare_synthesis_request(
     artifact_store: LocalArtifactStore,
@@ -56,6 +101,11 @@ def prepare_synthesis_request(
     audio_format: SynthesisAudioFormat | None = None,
     text_format: SynthesisTextFormat = SynthesisTextFormat.AUTO,
 ) -> PreparedSynthesisRequest:
+    if not math.isfinite(max_duration_seconds) or max_duration_seconds < 0:
+        raise ValidationError(
+            "dictator.synthesis.duration_invalid",
+            "max_duration_seconds must be zero or a positive number",
+        )
     speaker = None
     if engine == SynthesisEngine.QWEN3:
         if not speaker_artifact_id:
@@ -64,6 +114,15 @@ def prepare_synthesis_request(
                 "speaker_artifact_id is required for qwen3 synthesis",
             )
         speaker = artifact_store.get_artifact(speaker_artifact_id)
+    if engine == SynthesisEngine.POCKET_TTS:
+        language_code = _resolve_pocket_tts_language(
+            language_code=language_code,
+            speaker_artifact_id=speaker_artifact_id,
+            speaker_transcript_text=speaker_transcript_text,
+            preset_speaker=preset_speaker,
+            text_format=text_format,
+        )
+        preset_speaker = NARRATOR
     resolved_text = text
     if text_artifact_id:
         resolved_text = artifact_store.read_text(text_artifact_id)
@@ -72,6 +131,14 @@ def prepare_synthesis_request(
             "dictator.grpc.voice.missing_text",
             "text or text_artifact_id is required",
         )
+    if engine == SynthesisEngine.POCKET_TTS:
+        if looks_like_ssml(resolved_text):
+            raise _pocket_tts_ssml_error()
+        if not has_speech(resolved_text):
+            raise ValidationError(
+                "dictator.grpc.voice.missing_text",
+                "the text contains no letters or digits",
+            )
     return PreparedSynthesisRequest(
         speaker_record=speaker,
         synthesis_request=SynthesisRequest(
@@ -98,6 +165,7 @@ def execute_synthesis_request(
     execution_runtime,
     prepared: PreparedSynthesisRequest,
     progress_callback=None,
+    should_stop: StopCheck = never_stop,
 ) -> SynthesisExecutionOutcome:
     from dictator.audio.ffmpeg_ops import concat_normalise
     from dictator.synthesis.service import cleanup_synthesis_result
@@ -108,6 +176,7 @@ def execute_synthesis_request(
         result = synthesis_service.synthesise_text(
             prepared.synthesis_request,
             progress_callback=progress_callback,
+            should_stop=should_stop,
         )
         if hasattr(execution_runtime, "mark_synthesis_ready"):
             execution_runtime.mark_synthesis_ready()
@@ -128,7 +197,11 @@ def execute_synthesis_request(
                 audio_reservation.path,
                 prepared.synthesis_request.cap_seconds,
                 target_sample_rate=prepared.audio_format.sample_rate_hz,
+                # The narrator of Pocket TTS has an even volume. Leveling makes its speech swell and fade.
+                level_volume=prepared.synthesis_request.engine != SynthesisEngine.POCKET_TTS,
             )
+            if should_stop():
+                raise CanceledError("dictator.synthesis.canceled", "speech synthesis was canceled")
             audio_duration_seconds = result.segments[-1].end_seconds if result.segments else 0.0
             audio_record = artifact_store.finalize_artifact(
                 audio_reservation,
@@ -162,12 +235,16 @@ def execute_synthesis_request(
                 "imageCues": [],
                 "voices": [voice_entry],
             }
-            timeline_record = artifact_store.write_artifact(
-                [json.dumps(timeline_payload, ensure_ascii=False, indent=2).encode("utf-8")],
-                filename=f"{Path(audio_record.filename).stem}.timeline.json",
-                media_type="application/json",
-                fallback_suffix=".json",
-            )
+            try:
+                timeline_record = artifact_store.write_artifact(
+                    [json.dumps(timeline_payload, ensure_ascii=False, indent=2).encode("utf-8")],
+                    filename=f"{Path(audio_record.filename).stem}.timeline.json",
+                    media_type="application/json",
+                    fallback_suffix=".json",
+                )
+            except Exception:
+                artifact_store.delete_artifact(audio_record.artifact_id)
+                raise
             timeline_artifact_id = timeline_record.artifact_id
         return SynthesisExecutionOutcome(
             audio_record=audio_record,

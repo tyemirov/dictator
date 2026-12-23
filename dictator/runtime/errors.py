@@ -23,6 +23,10 @@ class ProcessingError(DictatorError):
     """Raised when audio processing fails after validation succeeds."""
 
 
+class CanceledError(DictatorError):
+    """Raised when the client no longer waits for the result."""
+
+
 class ServiceRequestError(DictatorError):
     """Transport-facing request error with an optional status field."""
 

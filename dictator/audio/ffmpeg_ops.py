@@ -57,10 +57,12 @@ def mp3_to_wav(
 def _normalised_concat_stream(
     inputs: Sequence[Path],
     cap: float | None,
+    level_volume: bool = True,
 ):
     streams = [ffmpeg.input(str(file_path)) for file_path in inputs]
     audio = ffmpeg.concat(*[stream.audio for stream in streams], v=0, a=1)
-    audio = audio.filter("dynaudnorm")
+    if level_volume:
+        audio = audio.filter("dynaudnorm")
     if cap is not None:
         audio = audio.filter("atrim", duration=cap)
     return audio
@@ -71,13 +73,17 @@ def concat_normalise(
     dst: Path,
     cap: float | None,
     target_sample_rate: int = TARGET_SAMPLE_RATE,
+    level_volume: bool = True,
 ) -> None:
-    """Concat WAV inputs and peak-normalise the result to -1 dBFS."""
+    """Concat WAV inputs and peak-normalise the result to -1 dBFS.
+
+    `level_volume` also evens out the volume over time. Without it, one gain applies to the whole result.
+    """
     if not inputs:
         raise ValueError("inputs must not be empty")
 
     detect = (
-        _normalised_concat_stream(inputs, cap)
+        _normalised_concat_stream(inputs, cap, level_volume)
         .filter("volumedetect")
         .output("null", f="null")
         .overwrite_output()
@@ -89,7 +95,7 @@ def concat_normalise(
     else:
         gain_db = -1.0 - float(match.group(1))
 
-    audio = _normalised_concat_stream(inputs, cap)
+    audio = _normalised_concat_stream(inputs, cap, level_volume)
     if abs(gain_db) > 1e-3:
         audio = audio.filter("volume", f"{gain_db}dB")
     (

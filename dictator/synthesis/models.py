@@ -13,6 +13,7 @@ class SynthesisEngine(str, Enum):
 
     QWEN3 = "qwen3"
     SILERO_RU = "silero_ru"
+    POCKET_TTS = "pocket_tts"
 
 
 class SynthesisTextFormat(str, Enum):

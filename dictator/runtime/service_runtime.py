@@ -5,7 +5,6 @@ from __future__ import annotations
 import threading
 
 from dictator.synthesis.config import SynthesisConfig
-from dictator.synthesis.models import SynthesisEngine
 
 
 class SpeechExecutionRuntime:
@@ -19,7 +18,6 @@ class SpeechExecutionRuntime:
         self._diarization_pipeline: object | None = None
         self._diarization_pipeline_load_lock = threading.Lock()
         self._synthesis_config = synthesis_config or SynthesisConfig.from_env()
-        self._tts_backends: dict[SynthesisEngine, object] = {}
         self._synthesis_service: object | None = None
         self._alignment_backend: object | None = None
 
@@ -72,26 +70,13 @@ class SpeechExecutionRuntime:
                 return self._diarization_pipeline
 
     def get_synthesis_service(self):
-        from dictator.synthesis.service import Qwen3TTSBackend, SileroRuTTSBackend, SpeechSynthesisService
+        from dictator.synthesis.service import SpeechSynthesisService, build_synthesis_backends
 
         with self._lock:
             if self._synthesis_service is None:
-                if SynthesisEngine.QWEN3 not in self._tts_backends:
-                    self._tts_backends[SynthesisEngine.QWEN3] = Qwen3TTSBackend(
-                        model_id=self._synthesis_config.qwen3_model_id,
-                        dtype=self._synthesis_config.qwen3_dtype,
-                        text_token_budget=self._synthesis_config.qwen3_text_token_budget,
-                    )
-                if SynthesisEngine.SILERO_RU not in self._tts_backends:
-                    self._tts_backends[SynthesisEngine.SILERO_RU] = SileroRuTTSBackend(
-                        model_path=self._synthesis_config.silero_ru_model_path,
-                        model_url=self._synthesis_config.silero_ru_model_url,
-                        model_sha256=self._synthesis_config.silero_ru_model_sha256,
-                        default_speaker=self._synthesis_config.silero_ru_default_speaker,
-                        sample_rate=self._synthesis_config.silero_ru_sample_rate,
-                        text_char_budget=self._synthesis_config.silero_ru_text_char_budget,
-                    )
-                self._synthesis_service = SpeechSynthesisService(backends=dict(self._tts_backends))
+                self._synthesis_service = SpeechSynthesisService(
+                    backends=build_synthesis_backends(self._synthesis_config)
+                )
             return self._synthesis_service
 
     def get_alignment_service(self):
