@@ -18,6 +18,7 @@
 
 ### Testing 🧪
 - Ran the full unit suite with `make test` in GitHub Actions for every pull request and every push to `master`.
+- Moved the integration tests to `tests/integration/` and added `make test-integration`. `make test` runs only unit tests, and `make ci` runs both suites with 100% combined coverage.
 - Added coverage for Silero SSML routing, client request plumbing, and gRPC text-format mapping.
 - Added release-contract coverage for the FWD lifecycle targets and the manifest image bindings.
 - Added a hosted gRPC route probe and job-only diarization client coverage.
