@@ -39,9 +39,13 @@ Apply this section when the repository uses the selected-manifest lifecycle or o
 - Use `make deploy` as the full application operator command.
 - Delegate it to `fwd deploy --app-root` for full CI, preparation, publication, and deployment.
 - `make deploy` does not replace the pull-request unit-test workflow in `.mprlab/POLICY.md`. Keep that workflow in GitHub Actions.
-- When optional `release` or `publish` targets exist, delegate each target to the Gateway command with the same name.
+- When optional `release` or `publish` targets exist, delegate each target to the FWD command with the same name.
+- Check the selected version and platform with `fwd version --json`. Review the resolved plan with `fwd app-plan-release` from the application root. Governor checks structure. FWD validates the complete manifest and all three phase policies before effects.
+- Use a clean checkout synchronized with the remote default branch. Refresh remote version tags and reuse the tag for that source on retry. A subsequent commit requires the next version.
 - Use `release` to prepare outputs and `publish` to verify external deliveries. Disclose and preflight any submission that the build itself performs.
-- Use `deploy` to complete missing work and verify every selected result. A publication-only run preserves runtime state and needs no production inventory.
+- Use `deploy` to complete missing work and verify every selected result. With no deployment actions, an ordinary invocation finishes at verified publication and preserves runtime graphs without production inventory or state access.
+- Check the exact remote `mprlab-publication.json` before CI or assembly. Reuse verified work and observe uncertain provider effects before retrying. Reconcile drift and pending work even when versions match.
+- Use `fwd app-deploy-set` only for explicitly selected, published roots with gateway state. Run controller-owned graphs and applications that declare `resources.google_cloud` or `resources.aws` individually. A publication-only member cannot retire active runtime resources or pending cleanup.
 - Select local start and stop requirements through [Application Onboarding](AGENTS.PRODUCT.md#application-onboarding).
 - Keep `app-release`, `app-publish`, and `app-deploy` as internal manifest policy identifiers.
 - Pass the selected application Git root through `--app-root`.
@@ -51,7 +55,7 @@ Apply this section when the repository uses the selected-manifest lifecycle or o
 - Keep Gateway inventory and private config under `FWD_OPERATOR_ROOT`.
 - Use `$HOME/.config/fwd` as the default operator root.
 - Select an explicit version with `fwd install --version <version> --repo-root <path>` to change the active runtime.
-- Use Gateway source for repository CI, release preparation, and Gateway publication.
+- For FWD itself, use its source checkout for the `source-release`, `source-publish` and `source-deploy` commands. Its repository CI runs only inside those commands.
 - Keep installation, application operations, and operator-controlled production activation as separate gates.
 
 ## Manifest Environment Resolution
