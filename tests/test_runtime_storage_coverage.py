@@ -224,6 +224,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                 patch("dictator.extraction.service.load_diarization_pipeline", return_value="pipeline"),
                 patch("dictator.synthesis.service.Qwen3TTSBackend", return_value="qwen-backend"),
                 patch("dictator.synthesis.service.SileroRuTTSBackend", return_value="silero-backend"),
+                patch("dictator.synthesis.service.PocketTTSBackend", return_value="pocket-backend"),
                 patch("dictator.synthesis.service.SpeechSynthesisService", FakeSynthesisService),
                 patch("dictator.alignment.whisperx_backend.WhisperXAlignmentBackend", return_value="align-backend"),
                 patch("dictator.alignment.service.AlignmentService", FakeAlignmentService),
@@ -247,6 +248,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                 synthesis_service = runtime.get_synthesis_service()
                 self.assertEqual(synthesis_service.backends[SynthesisEngine.QWEN3], "qwen-backend")
                 self.assertEqual(synthesis_service.backends[SynthesisEngine.SILERO_RU], "silero-backend")
+                self.assertEqual(synthesis_service.backends[SynthesisEngine.POCKET_TTS], "pocket-backend")
                 self.assertIs(synthesis_service, runtime.get_synthesis_service())
                 sys.modules["dictator.synthesis.service"].Qwen3TTSBackend.assert_called_once_with(
                     model_id=runtime._synthesis_config.qwen3_model_id,
@@ -478,7 +480,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
             progress_updates = []
 
             class _FakeSynthesisService:
-                def synthesise_text(self, request, *, progress_callback=None):
+                def synthesise_text(self, request, *, progress_callback=None, should_stop=None):
                     if progress_callback is not None:
                         progress_callback(1, 2)
                     return types.SimpleNamespace(
@@ -497,7 +499,8 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                 mark_synthesis_ready=lambda: None,
             )
 
-            def fake_concat_normalise(wav_paths, output_path, cap_seconds, *, target_sample_rate=0):
+            def fake_concat_normalise(wav_paths, output_path, cap_seconds, *, target_sample_rate, level_volume):
+                self.assertIs(level_volume, True)
                 self.assertEqual(wav_paths, (wav_path,))
                 self.assertIsNone(cap_seconds)
                 self.assertEqual(target_sample_rate, 24000)
@@ -541,7 +544,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
             wav_path.write_bytes(b"wav")
 
             class _FakeSynthesisService:
-                def synthesise_text(self, request, *, progress_callback=None):
+                def synthesise_text(self, request, *, progress_callback=None, should_stop=None):
                     return types.SimpleNamespace(
                         temp_dir=temp_dir,
                         wav_paths=(wav_path,),
@@ -558,7 +561,8 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                 mark_synthesis_ready=lambda: None,
             )
 
-            def fake_concat_normalise(wav_paths, output_path, cap_seconds, *, target_sample_rate=0):
+            def fake_concat_normalise(wav_paths, output_path, cap_seconds, *, target_sample_rate, level_volume):
+                self.assertIs(level_volume, True)
                 self.assertEqual(target_sample_rate, 24000)
                 output_path.write_bytes(b"RIFF")
 

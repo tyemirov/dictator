@@ -379,7 +379,7 @@ class ClientsSubtitlesSynthesisCoverageTests(unittest.TestCase):
         class FakeBackend:
             engine = SynthesisEngine.QWEN3
 
-            def open_session(self, request):
+            def open_session(self, request, should_stop):
                 return FakeSession()
 
         service = backend_module.SpeechSynthesisService(backends={SynthesisEngine.QWEN3: FakeBackend()})

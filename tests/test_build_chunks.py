@@ -1,11 +1,3 @@
-import sys
-import types
-
-# Provide dummy modules so importing main doesn't require heavy deps
-sys.modules['ffmpeg'] = types.ModuleType('ffmpeg')
-sys.modules['soundfile'] = types.ModuleType('soundfile')
-sys.modules['torch'] = types.ModuleType('torch')
-
 import unittest
 
 from dictator.synthesis.text import clean, join_synthesis_units, parse_length, split_into_sentences

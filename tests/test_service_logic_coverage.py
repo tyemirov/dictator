@@ -599,6 +599,8 @@ class ServiceLogicCoverageTests(unittest.TestCase):
             silero_ru_default_speaker="xenia",
             silero_ru_sample_rate=48000,
             silero_ru_text_char_budget=777,
+            pocket_tts_model_root="/models/pocket_tts",
+            pocket_tts_max_workers=2,
         )
         with (
             patch.object(backend_module.SynthesisConfig, "from_env", return_value=fake_config),
@@ -675,7 +677,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 self.requests = []
                 self.session = session or FakeSession()
 
-            def open_session(self, request):
+            def open_session(self, request, should_stop):
                 self.requests.append(request)
                 return self.session
 
@@ -698,6 +700,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
             )
         self.assertEqual(fake_session_backend.requests[0].text, "One. Two.")
         self.assertEqual(result.segments[1].text, "Two.")
+        self.assertAlmostEqual(result.segments[1].start_seconds - result.segments[0].end_seconds, 0.18)
         self.assertEqual(progress_updates, [(0, 2), (1, 2), (2, 2)])
         soundfile_module.write.assert_called()
 
