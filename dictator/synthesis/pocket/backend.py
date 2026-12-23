@@ -127,7 +127,9 @@ class PocketTTSBackend:
 
     `max_workers` limits the models in memory and the chunks in progress. A
     request replaces the model of another language only when its own language has
-    none, so that languages in use at the same time keep their models.
+    none, or when the other language has at least two processes more. Thus,
+    languages in use at the same time keep their models, and a language that is
+    no longer in use gives up its surplus processes.
     """
 
     engine = SynthesisEngine.POCKET_TTS
@@ -197,9 +199,12 @@ class PocketTTSBackend:
         for worker in self._idle:
             if worker.language == language:
                 return worker
-        if self._live.total() < self._max_workers or self._live[language]:
+        if self._live.total() < self._max_workers:
             return None
-        return max(self._idle, key=lambda worker: self._live[worker.language], default=None)
+        replaceable = max(self._idle, key=lambda worker: self._live[worker.language], default=None)
+        if replaceable is None or (self._live[language] and self._live[replaceable.language] < self._live[language] + 2):
+            return None
+        return replaceable
 
     def _release(self, language: str, worker: PocketTTSWorker | None) -> None:
         with self._changed:
