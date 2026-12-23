@@ -13,8 +13,6 @@ __pycache__
 .env.*
 .mprlab/deploy/.env
 .dictator-artifacts
-.buildx-cache-gpu
-.buildx-cache-gpu-new
 assets
 output
 tools
