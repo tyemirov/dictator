@@ -9,16 +9,17 @@
 ### Improvements ⚙️
 - Adopted the permanent versionless selected manifest and preserved the current Dictator resource topology.
 - Preserved plain-text synthesis behavior while allowing Silero to auto-detect a `<speak>` root when `text_format` is unspecified.
-- Made release preparation, GitHub publication, and container artifact publication repository-owned and immutable, with deployment remaining a separate operator action.
+- Moved the deployment manifest to the FWD `resources`, `artifacts`, and `targets` catalogs. `make deploy` runs release, publication, and deployment through the installed `fwd` command.
+- Removed the release tag workflow and its reusable test job. FWD selects and creates release tags and runs `make ci`.
 
 ### Bug Fixes 🐛
 - Stopped synthesis with each engine after a cancellation, or after the deadline of a direct request. The service removes the incomplete output.
 - Changed synchronous diarization to return a typed job-required gRPC status before the hosted proxy deadline.
 
 ### Testing 🧪
-- Ran the full unit suite with `make test` in GitHub Actions for every pull request and every push to `master`. Release tag tests still run `make ci`.
+- Ran the full unit suite with `make test` in GitHub Actions for every pull request and every push to `master`.
 - Added coverage for Silero SSML routing, client request plumbing, and gRPC text-format mapping.
-- Added black-box release-contract coverage for the repository-owned entrypoints, container artifact preparation, and publication wiring.
+- Added release-contract coverage for the FWD lifecycle targets and the manifest image bindings.
 - Added a hosted gRPC route probe and job-only diarization client coverage.
 
 ### Docs 📚
