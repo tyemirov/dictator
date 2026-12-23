@@ -27,7 +27,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 WITH_DICTATOR=0
-DOWN_ARGS=()
+REMOVE_ARGS=(-f -s)
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -39,10 +39,10 @@ while [[ $# -gt 0 ]]; do
       exit 0
       ;;
     --*)
-      DOWN_ARGS+=("$1")
+      REMOVE_ARGS+=("$1")
       ;;
     *)
-      DOWN_ARGS+=("$1")
+      REMOVE_ARGS+=("$1")
       ;;
   esac
   shift
@@ -56,7 +56,7 @@ COMPOSE_ARGS=(--profile voice-clone-demo)
 SERVICES=(voice-clone-web voice-clone-bridge)
 if [[ "$WITH_DICTATOR" -eq 1 ]]; then
   COMPOSE_ARGS=(--profile ghcr-gpu "${COMPOSE_ARGS[@]}")
-  SERVICES=(dictator-ghcr "${SERVICES[@]}")
+  SERVICES=(dictator-image "${SERVICES[@]}")
 fi
 
 cd "${REPO_ROOT}"
@@ -65,4 +65,4 @@ if [[ "$WITH_DICTATOR" -eq 0 ]]; then
   export HF_TOKEN="${HF_TOKEN:-voice-clone-demo-placeholder-hf-token}"
 fi
 
-docker compose "${COMPOSE_ARGS[@]}" rm -f -s "${DOWN_ARGS[@]}" "${SERVICES[@]}"
+docker compose "${COMPOSE_ARGS[@]}" rm "${REMOVE_ARGS[@]}" "${SERVICES[@]}"

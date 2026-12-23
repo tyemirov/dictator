@@ -643,5 +643,5 @@ Primary truth sources:
 
 - `dictator/client/*.py`
 - [Speech v1 schema revision](../scripts/generate_grpc_stubs.py) and `dictator/speech/v1/*_pb2*.py`
-- transport integration tests in `tests/test_grpc_transport_integration.py`
+- transport integration tests in `tests/integration/test_grpc_transport_integration.py`
 - client tests in `tests/test_client_job_helpers.py` and `tests/test_client_alignment.py`

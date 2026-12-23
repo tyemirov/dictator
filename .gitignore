@@ -17,8 +17,6 @@ htmlcov/
 qodana.yaml
 tools/
 bin/
-.buildx-cache-gpu/
-.buildx-cache-gpu-new/
 .claude/
 
 # BEGIN MPRLAB-GOVERNANCE

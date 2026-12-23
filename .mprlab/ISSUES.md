@@ -415,7 +415,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   Validation:
   - Use `make proto-check` to verify the bindings. Use `make test TEST_PATTERN=test_pocket_tts.py` for the new unit tests.
   - Do a test of model selection, text preparation, voice discovery, incorrect requests, and the Qwen3 and Silero defaults.
-  - Add authenticated gRPC tests in `tests/test_grpc_transport_integration.py` for all four languages with direct text and text artifacts.
+  - Add authenticated gRPC tests in `tests/integration/test_grpc_transport_integration.py` for all four languages with direct text and text artifacts.
   - Verify that `ListSynthesisVoices` gives four Pocket TTS results without a language filter and one for each applicable filter.
   - Verify that incorrect requests stop before model access and job creation.
   - Compare direct results with job results. Verify the WAV header, sample count, duration limit, and timeline boundaries.
@@ -474,7 +474,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
 
   Commands:
   - `make test TEST_PATTERN=test_pocket_tts.py`
-  - `make test TEST_PATTERN=test_grpc_transport_integration.py`
+  - `make test-integration INTEGRATION_TESTS=test_grpc_transport_integration`
   - `python scripts/pocket_tts_acceptance.py --output DIRECTORY --concurrent`
   - `python scripts/pocket_tts_acceptance.py --output DIRECTORY --concurrent --long`
 

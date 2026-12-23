@@ -7,7 +7,9 @@ This cutover preserves existing provider data and the permanent state-v1 contrac
 
 - Keep the selected application manifest versionless.
 - Keep `owner`, `release`, and `lifecycle` as the required baseline fields.
-- Use the fixed `artifacts`, `publications`, and `targets` catalogs.
+- Use the three catalogs `resources`, `artifacts`, and `targets`.
+- Declare the existing GHCR repository in `resources.ghcr.repositories[]`. Bind the service image through `image.artifact` and `image.registry`.
+- Reject authored `publications` and `publication` references.
 - Use explicit identity lists and ordered command lists.
 - Declare CI and execution policy in the selected manifest's `lifecycle` field.
 - Reject obsolete root collection shapes, unknown fields, and `schema_version`.
@@ -35,7 +37,7 @@ Preserve those contracts during shared-governance updates. Apply current agent p
 
 ## Repository CI Requirements
 
-Full CI, such as `make ci`, runs only inside a delivery command that the user authorizes, normally `make deploy`, or when the user names it in the current request. Use focused checks for all other work.
+Full CI, such as `make ci`, runs only inside a delivery command that the user authorizes, normally `make deploy`. Use focused checks for all other work.
 
 GitHub Actions runs the full unit suite with `make test` for every pull request and every push to `master` through `.github/workflows/unit-tests.yml`. Keep this workflow. It is routine unit validation and does not replace the `make ci` gate.
 

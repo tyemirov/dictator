@@ -97,14 +97,14 @@ mprlab_resources:
         private_inputs:
             operations: []
     owner: dictator
-    publications:
-        ghcr:
-            images:
-                - artifact: backend-image
-                  id: backend-image
-                  repository: ghcr.io/tyemirov/dictator
     release:
         scheme: calver
+    resources:
+        ghcr:
+            repositories:
+                - existing:
+                    repository: ghcr.io/tyemirov/dictator
+                  id: backend-image
     targets:
         access:
             hosts:
@@ -145,7 +145,9 @@ mprlab_resources:
                       gpu: true
                       id: dictator
                       image:
-                        publication: backend-image
+                        artifact: backend-image
+                        binding: backend-image
+                        registry: backend-image
                       mounts:
                         - read_only: false
                           target: /app/.dictator-artifacts

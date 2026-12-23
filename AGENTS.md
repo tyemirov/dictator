@@ -35,6 +35,9 @@ Before the dependent action, apply the requirements you found. If a required ref
 - For browser changes: `.mprlab/AGENTS.FRONTEND.md`.
 - For container changes: `.mprlab/AGENTS.DOCKER.md`.
 
+Never run `make ci` or a complete integration suite. They run only inside delivery that the user authorizes.
+Check a change with unit tests and the integration tests that it affects, selected by name.
+
 File permission modes are outside agent scope.
 Never examine, validate, compare, require, change, or record a file permission mode.
 Never use a file permission mode in acceptance, security, credential, execution, publication, deployment, or failure analysis.
