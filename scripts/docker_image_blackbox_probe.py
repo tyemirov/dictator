@@ -307,6 +307,38 @@ def assert_grpc_silero_ru_roundtrip() -> None:
                 assert len(payload) > 44, f"silero_ru attempt {attempt} WAV payload is empty"
 
 
+def assert_grpc_pocket_tts_roundtrip() -> None:
+    metadata = (("authorization", f"Bearer {AUTH_TOKEN}"),)
+    texts = {"en": "Good evening.", "fr": "Bonsoir.", "es": "Buenas noches.", "ru": "Добрый вечер."}
+
+    with running_default_entrypoint() as port:
+        with contextlib.closing(grpc.insecure_channel(f"127.0.0.1:{port}")) as channel:
+            grpc.channel_ready_future(channel).result(timeout=5)
+            artifact_stub = artifacts_pb2_grpc.ArtifactServiceStub(channel)
+            voice_stub = voice_pb2_grpc.VoiceServiceStub(channel)
+            voices = voice_stub.ListSynthesisVoices(
+                voice_pb2.ListSynthesisVoicesRequest(synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS),
+                metadata=metadata,
+            ).voices
+            assert {voice.language_code for voice in voices} == set(texts), f"pocket_tts voices: {voices}"
+
+            for language, text in texts.items():
+                synthesis = voice_stub.SynthesizeSpeech(
+                    voice_pb2.SynthesizeSpeechRequest(
+                        text=text,
+                        language_code=language,
+                        synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS,
+                        include_timeline=True,
+                    ),
+                    metadata=metadata,
+                )
+                assert synthesis.resolved_audio_format.sample_rate_hz == 24_000
+                assert synthesis.timeline and synthesis.timeline[0].content == text
+                payload = download_artifact(artifact_stub, synthesis.audio_artifact.artifact_id, metadata=metadata)
+                assert payload.startswith(b"RIFF"), f"pocket_tts {language} payload is not a WAV file"
+                assert len(payload) > 24_000, f"pocket_tts {language} WAV payload has no speech"
+
+
 def main() -> int:
     assert_baked_model_paths()
     assert_dependency_imports()
@@ -314,6 +346,7 @@ def main() -> int:
     assert_default_entrypoint_starts()
     assert_whisper_loader_call_shape()
     assert_grpc_silero_ru_roundtrip()
+    assert_grpc_pocket_tts_roundtrip()
     if _env_flag(FULL_SYNTHESIS_ENV):
         assert_grpc_voice_roundtrip()
     else:

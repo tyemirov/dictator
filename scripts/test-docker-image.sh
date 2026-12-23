@@ -8,9 +8,9 @@ Usage: scripts/test-docker-image.sh [options]
 
 Build or reuse a Docker image and run the in-image blackbox probe.
 The default probe verifies baked model assets, dependency imports, and gRPC
-startup, and a live Silero Russian synthesis roundtrip. The default run requires
-Docker GPU access because Dictator is a GPU service. Full Qwen3 synthesis is
-opt-in because it requires more GPU/RAM.
+startup, and live Silero Russian and Pocket TTS synthesis roundtrips. The default
+run requires Docker GPU access because Dictator is a GPU service. Full Qwen3
+synthesis is opt-in because it requires more GPU/RAM.
 
 Options:
   --image IMAGE       Probe an existing image instead of building one
