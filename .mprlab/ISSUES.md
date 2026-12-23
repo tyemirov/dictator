@@ -331,6 +331,153 @@ Format: `- [ ] [B042] (P1) {I007} Title`
 
 ## Features
 
+- [-] [F005] Add Pocket TTS to Dictator for English, French, Spanish, and Russian
+  Goal:
+  Dictator clients with access to `VoiceService` can select Pocket TTS.
+  Each language has a model and voice data for the same female narrator.
+  Russian uses the slow Shtorm model.
+  Clients can use this engine without TellTale, a voice sample, or an external speech service.
+
+  Requirements:
+  - Add one engine with the internal name `pocket_tts` to `dictator/synthesis/models.py`.
+  - Use Pocket TTS only for requests with `synthesis_engine = SYNTHESIS_ENGINE_POCKET_TTS`.
+  - Select the model and voice data from the language of the request.
+  - If the client does not select an engine, keep the default engine selection.
+  - Keep Qwen3 voice cloning and the Silero Russian presets available.
+  - Keep the Higgs TTS 3 work in I002 independent of Pocket TTS.
+  - Keep the changes in Dictator. Keep TellTale playback and production activation independent of this work.
+
+  Deliverables:
+  1. Prepare the four models and the narrator data.
+     - Use the TellTale F041 catalog in `apps/mobile/src/pocket/catalog.json` as the initial reference.
+     - Use the four F041 voice files from the Pocket TTS 4.0.1 export.
+     - Supply the model catalog, voice files, and test passages as Dictator build inputs.
+     - For `en`, select `kyutai/pocket-tts-without-voice-cloning` with `languages/english/model.safetensors`.
+     - For `fr`, select the same repository with `languages/french/model.safetensors`.
+     - For `es`, select the same repository with `languages/spanish/model.safetensors`.
+     - For `ru`, select `ArtShtorm/Shtorm-PocketTTS-RU` v2 with `config_slow.yaml`, `model_slow.safetensors`, and `tokenizer.model`.
+     - Record the source revision, file size, tokenizer, voice version, and license for each model and voice file.
+     - Before you add files to the image, verify the rights for service operation and distribution.
+     - Include the credits for Kyutai, ArtShtorm, Qwen3-TTS VoiceDesign, and the Russian stress dictionary.
+     - Extend `scripts/prefetch_synthesis_models.py` and `Dockerfile.gpu` to install the files in `DICTATOR_MODEL_ROOT`.
+     - Verify a clean build without a TellTale checkout, a private recording, or a local model cache.
+
+  2. Extend the Speech v1 contract.
+     - Start with a test for the new value in `SynthesisEngine`.
+     - Add `SYNTHESIS_ENGINE_POCKET_TTS = 4` to a new revision of `voice.proto`. Keep value `3` for Higgs in I002.
+     - Set `SCHEMA_COMMIT` in `scripts/generate_grpc_stubs.py` to the revision with the complete schema set.
+     - Regenerate the Python bindings with `make proto`.
+     - Add the narrator to `ListSynthesisVoices` for each language with `voice_id = "narrator"` and `requires_reference_audio = false`.
+     - Set the default voice and native sample rate of 24 kHz for each Pocket TTS language.
+     - Use the engine and language filters together.
+     - For Pocket TTS, accept only `en`, `fr`, `es`, or `ru` as the base language in `language_code`.
+     - Accept only one text source, `text` or `text_artifact_id`.
+     - Accept plain text and an optional `preset_speaker` of `narrator`.
+     - If the client supplies no preset, select `narrator` for the requested language.
+     - Reject missing text, missing or unknown languages, unknown presets, SSML, reference audio, and speaker transcripts with `INVALID_ARGUMENT`.
+     - Use the same rules for `SynthesizeSpeech` and `SubmitSynthesizeSpeechJob`.
+
+  3. Connect the engine to Dictator.
+     - Start with a Linux test of the F041 C++ engine and the four model and voice pairs.
+     - Use a Python binding to the engine. Supply the engine as a build dependency with a declared version.
+     - Add a Pocket TTS backend and session in `dictator/synthesis` with the `SynthesisBackend` and `SynthesisSession` interfaces.
+     - Use one backend registry for `SpeechSynthesisService` and `dictator/runtime/service_runtime.py`.
+     - For the first request in each language, load only the applicable model and voice data.
+     - Set limits for models in memory, requests in progress, and text in each chunk.
+     - Isolate the text, audio, and generator state of each request.
+     - If a model is missing or damaged, give the language and cause in the error message.
+     - Keep other languages and services available. Do not select a different engine after an error.
+
+  4. Apply the F041 speech settings.
+     - Prepare a copy of the input for Pocket TTS with `NFC` normalization in place of `clean()`.
+     - Use the phrase and chunk rules in the TellTale F041 function `narrativeChunks` as the reference.
+     - Keep paragraph boundaries and the initial text for the optional timeline.
+     - For English and French, use seed `626`, commas, and `…` at phrase boundaries.
+     - Keep `…` in the speech input. The `NFKC` operation in `clean()` changes this character to three periods.
+     - For Spanish, use seed `626`, commas, and three periods `...`. Start each dialogue question in a new chunk.
+     - For Russian, use seed `611`, the local stress dictionary, and the F041 context rules.
+     - Keep acute accents and `ё` from the input. Keep the initial word sequence in all four languages.
+     - Keep the playback speed at `1×`. Do not add the Dictator pause of 0.18 seconds between Pocket TTS chunks.
+     - Start each chunk at the same point in the random sequence as the F041 engine. The seeds alone do not give the F041 recording.
+     - Apply one gain to the full recording. Do not use `dynaudnorm` for Pocket TTS.
+
+  5. Complete the client and job workflow.
+     - Use the Dictator artifact store and the default 24 kHz mono WAV format with `pcm_s16le`.
+     - Keep the output format rules and the `max_duration_seconds` limit.
+     - Give the measured duration, audio format, chunk count, and optional timeline for direct requests and jobs.
+     - Keep the engine, language, progress, and job state in the job store.
+     - If the client cancels a job or a direct request, stop synthesis.
+     - At the gRPC deadline for a direct request, stop synthesis.
+     - Remove incomplete output after an error or cancellation. Keep input text, audio, and credentials out of logs.
+     - Add examples for voice selection, direct requests, and jobs to `docs/client-integration.md` and `README.md`.
+     - Show how to use `SynthesisClient` with each language and how to retrieve the audio artifact.
+
+  Validation:
+  - Use `make proto-check` to verify the bindings. Use `make test TEST_PATTERN=test_pocket_tts.py` for the new unit tests.
+  - Do a test of model selection, text preparation, voice discovery, incorrect requests, and the Qwen3 and Silero defaults.
+  - Add authenticated gRPC tests in `tests/test_grpc_transport_integration.py` for all four languages with direct text and text artifacts.
+  - Verify that `ListSynthesisVoices` gives four Pocket TTS results without a language filter and one for each applicable filter.
+  - Verify that incorrect requests stop before model access and job creation.
+  - Compare direct results with job results. Verify the WAV header, sample count, duration limit, and timeline boundaries.
+  - Do a test of cancellation before and during synthesis, deadlines, missing files, damaged voice data, and a service restart.
+  - For requests that start at the same time, verify the isolation of voices, text, and audio.
+  - With external network access off, generate each version of `The Blue Door` in the Linux image.
+  - Compare each recording with the F041 sample for the same language. Listen for the same narrator and pace.
+  - Verify the dialogue, names, and numbers. Compare the spoken words with the input for omissions, repetitions, and additions.
+  - Listen to the Russian stress in `Ми́ла`, `А́нна`, and `огонько́в`.
+  - Generate ten minutes of speech in each language. Verify the complete text and the audio at each chunk boundary.
+  - Reject lost chunks, repetitions, and gaps that do not agree with the speech input.
+  - Record the host configuration, model versions, load time, first chunk time, total time, peak memory, and failures.
+  - Compare the ratio of audio duration to generation time for one request and multiple requests at the same time.
+  - Record the results for each language and the commands necessary to do the tests again.
+
+  Status (2026-12-22):
+  - The branch `feature/F005-pocket-tts` contains the completed source change. It is not published or deployed.
+  - The backend uses the `pocket-tts` 4.0.1 Python package instead of the F041 C++ engine.
+  - The package reads the F041 narrator state without a change. Each model operates in its own process because the package is not thread-safe.
+  - The four voice files are the F041 files. `dictator/synthesis/pocket/NOTICE.md` records the credits and licenses.
+  - The text rules gave the same chunks as `narrativeChunks` for 6,000 random passages in four languages.
+  - After a cancellation or a deadline, synthesis stops before the next chunk. This change also applies to Qwen3 and Silero.
+  - The schema commit is on the branch. Use a merge commit for the pull request. A squash or a rebase removes the schema commit from history.
+  - 312 Python tests passed with 100% configured coverage. `make proto-check` passed.
+  - An independent review found eight defects. All of them are corrected.
+  - A Linux container installed the models with no local cache. It then made each version of The Blue Door with no network access.
+  - The client guide examples and the Pocket TTS image check passed in the same container.
+  - Damaged files, missing files, cancellation, deadlines, and a stopped model process gave the specified results with the real models.
+  - Each language gave 12 to 14 minutes of speech from one text. A speech recognizer found no lost or repeated words in 180 paragraphs.
+  - The recognizer heard some different words in French (3.0%) and Russian (1.4%). Examples are `comprirent`, `étang gelé`, `Анна`, and `инея`.
+  - A chunk limit from the F041 rules puts a pause in one French phrase, between `personne ne` and `vint`.
+  - The user heard a grainy sound in the first recordings. Two differences from the F041 recordings were found and removed.
+  - The `dynaudnorm` filter increased the volume in the middle of each recording by 10 to 12 dB. Pocket TTS does not use this filter now.
+  - The F041 engine uses one more set of random values before the speech. Thus, the same seeds gave a different performance.
+  - In the Linux container, each new recording of The Blue Door agrees with the F041 iOS recording. Only the volume is different.
+  - The correlation of each pair is 0.9998 or more.
+  - The user listened to the corrected recordings and confirmed that the grainy sound is gone.
+  - The backend uses the GPU. The CPU of the GPU host was too slow for simultaneous requests.
+  - The random values come from the CPU generator. A GPU generator gives different values for the same seed.
+  - If a model does not load, the backend releases its idle models. They can hold the GPU memory that the next load needs.
+  - Tests on `computercat` used the Dictator service from this branch in a temporary container with the running Dictator image.
+  - Each recording of The Blue Door from the GPU agrees with the F041 iOS recording. The correlation of each pair is 0.9997 or more.
+  - Four long texts at the same time gave 17.4 seconds of speech per second in total. Each request gave 4.4 to 4.6.
+  - One short request, with the model load, took 7 to 8 seconds for 28 to 33 seconds of speech.
+  - The first chunk took 4 to 5 seconds with the model load. With four loads at the same time, it took 6 to 8 seconds.
+  - Four models used 3.6 GB of GPU memory and 6.4 GB of system memory. The long texts did not increase these values.
+  - In a direct comparison, four requests on the CPU gave 2.3 to 2.4 in total. The F041 C++ engine on the CPU gave 2.3.
+  - Cancellation, a deadline, damaged files, missing files, and a stopped model process gave the specified results on the GPU.
+  - The long texts from the GPU had no new word errors. In 22 of 486 chunks, the audio was different from the macOS audio.
+  - A second independent review found three problems in the GPU change. All of them are corrected.
+
+  Remaining work:
+  - Measure Pocket TTS on the GPU while the other Dictator models are in use.
+  - Build the full GPU image and run `scripts/test-docker-image.sh`.
+  - Listen to the corrected recordings for the narrator, the pace, and the Russian stress.
+
+  Commands:
+  - `make test TEST_PATTERN=test_pocket_tts.py`
+  - `make test TEST_PATTERN=test_grpc_transport_integration.py`
+  - `python scripts/pocket_tts_acceptance.py --output DIRECTORY --concurrent`
+  - `python scripts/pocket_tts_acceptance.py --output DIRECTORY --concurrent --long`
+
 - [x] [F004] (P1) Report exact processed input audio quantities.
   Goal:
   Supply native input measurements for LLM Proxy F070 through the current public gRPC contract.
