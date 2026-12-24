@@ -14,14 +14,21 @@ import regex
 
 ACUTE = "\u0301"
 STRESS_DIRECTORY = "stress"
+HOMOGRAPH_MODEL = "turbo3.1"
+# The RuAccent dictionary has `севе́ро`, which gives a wrong stress in `северо-запад`.
+_CORRECTED_ACCENTS = {"северо": "с+еверо"}
 
 _LETTER = "[А-Яа-яЁё]"
 _LETTERS = regex.compile(_LETTER)
 _VOWELS = regex.compile("[аеёиоуыэюя]", regex.IGNORECASE)
 _STRESSED_LETTER = regex.compile(rf"(\+?)({_LETTER})")
-_WORD_PART = regex.compile(rf"{_LETTER}+")
-_PARTICLE = regex.compile(r"-(?:то|либо|нибудь)\Z", regex.IGNORECASE)
-_WORD = regex.compile(rf"[А-Яа-яЁё{ACUTE}]+(?:-[А-Яа-яЁё{ACUTE}]+)*")
+_WORD_PART = regex.compile(rf"[А-Яа-яЁё{ACUTE}]+")
+_AUTHOR_STRESS = regex.compile(f"[Ёё{ACUTE}]")
+# The stress is never in the prefix `кое-` or in a particle, as in `что-нибудь`.
+_STEM = regex.compile(r"(?:кое-)?(?P<stem>.+?)(?:-(?:то|либо|нибудь))?", regex.IGNORECASE)
+# The adverb `по-мо́ему` does not have the stress of the pronoun `моему́`.
+_POSSESSIVE_ADVERB = regex.compile(r"по-(?:мо|тво|сво)(?=ему\Z)", regex.IGNORECASE)
+_WORD = regex.compile(rf"{_WORD_PART.pattern}(?:-{_WORD_PART.pattern})*")
 
 
 class StressDictionary:
@@ -77,25 +84,28 @@ class RussianStress:
         self._accentuate = accentuate
 
     def mark(self, text: str) -> str:
-        """Mark the stress. A word with an accent or `ё` keeps the choice of the author."""
+        """Mark the stress. A word, or a part of a compound, with an accent or `ё` keeps the choice of the author."""
         in_sentence = self._sentence_stress(text)
 
         def mark_word(match: regex.Match) -> str:
             word = match[0]
-            if ACUTE in word or "ё" in word.lower() or len(_VOWELS.findall(word)) < 2:
+            if len(_VOWELS.findall(word)) < 2:
                 return word
-            # The stress is always before a particle, as in `что-нибудь`.
-            stem = _PARTICLE.sub("", word)
-            vowels = [vowel.start() for vowel in _VOWELS.finditer(stem)]
-            selected = [index for index in range(len(stem)) if match.start() + index in in_sentence]
+            start, end = _STEM.fullmatch(word).span("stem")
+            open_parts = [part for part in _WORD_PART.finditer(word, start, end) if not _AUTHOR_STRESS.search(part[0])]
+            open_letters = [index for part in open_parts for index in range(*part.span())]
+            vowels = [vowel.start() for vowel in _VOWELS.finditer(word, start, end)]
+            selected = [index for index in open_letters if match.start() + index in in_sentence]
             in_dictionary = [
                 part.start() + index
-                for part in _WORD_PART.finditer(stem)
+                for part in open_parts
                 if (index := self._dictionary.stressed_letter(part[0])) is not None
             ]
-            if len(vowels) == 1:
-                stressed = vowels
-            elif "-" in stem:
+            if adverb := _POSSESSIVE_ADVERB.match(word, start, end):
+                stressed = [adverb.end() - 1]
+            elif len(vowels) == 1:
+                stressed = [index for index in vowels if index in open_letters]
+            elif "-" in word[start:end]:
                 stressed = selected or in_dictionary
             else:
                 stressed = in_dictionary or selected
@@ -106,7 +116,7 @@ class RussianStress:
     def _sentence_stress(self, text: str) -> set[int]:
         """Return the index of each letter that has the stress in its sentence.
 
-        RuAccent removes some characters and can replace `е` with `ё`, but it keeps the sequence of letters.
+        RuAccent can replace `е` with `ё`, but it keeps the sequence of letters.
         """
         accentuated = self._accentuate(text.replace(ACUTE, "").replace("…", "..."))
         pairs = zip(_LETTERS.finditer(text), _STRESSED_LETTER.finditer(accentuated), strict=True)
@@ -114,28 +124,9 @@ class RussianStress:
 
 
 def load_ruaccent(directory: Path) -> Callable[[str], str]:
-    """Load RuAccent from local files.
-
-    `RUAccent.load` always downloads the files of a rule engine that `process_all` does
-    not use. This function loads the other parts and needs no network access.
-    """
-    import gzip
-    import json
-
+    """Load RuAccent from the files of the catalog. It downloads files only if one of them is missing."""
     from ruaccent import RUAccent
 
-    def dictionary(name: str) -> dict:
-        with gzip.open(directory / "dictionary" / f"{name}.json.gz") as content:
-            return json.load(content)
-
     ruaccent = RUAccent()
-    ruaccent.omographs = dictionary("omographs")
-    ruaccent.yo_words = dictionary("yo_words")
-    ruaccent.yo_homographs = dictionary("yo_homographs")
-    ruaccent.accents = dictionary("accents_nn") | ruaccent.letters_accent
-    networks = directory / "nn"
-    ruaccent.omograph_model.load(str(networks / "nn_omograph" / "turbo3.1"))
-    ruaccent.accent_model.load(str(networks / "nn_accent"))
-    ruaccent.yo_homograph_model.load(str(networks / "nn_yo_homograph_resolver"))
-    ruaccent.stress_usage_predictor.load(str(networks / "nn_stress_usage_predictor"))
+    ruaccent.load(HOMOGRAPH_MODEL, custom_dict=_CORRECTED_ACCENTS, workdir=str(directory))
     return ruaccent.process_all

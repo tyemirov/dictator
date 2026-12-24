@@ -9,7 +9,7 @@
 | Synthetic reference for the narrator | Made with [Qwen3-TTS VoiceDesign](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign) | Apache 2.0 for the model |
 | Russian stress dictionary in `voices/ru.bin` | [russian-stress-marker](https://github.com/zdarsch/russian-stress-marker/tree/1cd1a1555f01bbbaeebb2d4fd15fe5e9d52c9a37) | [MIT](RussianStress-LICENSE) |
 | RuAccent dictionaries and neural networks in `stress/` | [ruaccent/accentuator](https://huggingface.co/ruaccent/accentuator) | MIT |
-| `ruaccent` 1.5.8.3 Python package | [RuAccent](https://github.com/Den4ikAI/ruaccent) | Apache 2.0 |
+| `ruaccent` 1.6.0 Python package | [RuAccent](https://github.com/Den4ikAI/ruaccent) | MIT |
 | `pocket-tts` 4.0.1 Python package | [Kyutai Pocket TTS](https://github.com/kyutai-labs/pocket-tts) | MIT |
 
 ## Changes

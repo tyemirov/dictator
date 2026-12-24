@@ -92,7 +92,11 @@ def _paragraph_lines(language: str, paragraph: str) -> Sequence[str]:
 
 def _split_at_clause(line: str) -> tuple[str, str]:
     """Split a full line after its last clause, or at its end if it has no clause of a useful length."""
-    ends = [end.end() for end in _CLAUSE_END.finditer(line) if end.end() >= CLAUSE_BREAK_CHARS]
+    ends = [
+        end.end()
+        for end in _CLAUSE_END.finditer(line)
+        if end.end() >= CLAUSE_BREAK_CHARS and not _held_abbreviation(line[: end.end()])
+    ]
     end = ends[-1] if ends else len(line)
     return line[:end], line[end:].lstrip()
 

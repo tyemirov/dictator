@@ -9,7 +9,7 @@
 ### Improvements ⚙️
 - Adopted the permanent versionless selected manifest and preserved the current Dictator resource topology.
 - Changed the Russian Pocket TTS take and used eight decode steps for a smoother voice.
-- Used RuAccent to select the stress of Russian homographs and of words that the bundled dictionary does not contain.
+- Used RuAccent 1.6.0 to select the stress of Russian homographs and of words that the bundled dictionary does not contain.
 - Split a long Russian sentence for Pocket TTS after a clause. The split no longer adds a period in the middle of a phrase.
 - Preserved plain-text synthesis behavior while allowing Silero to auto-detect a `<speak>` root when `text_format` is unspecified.
 - Moved the deployment manifest to the FWD `resources`, `artifacts`, and `targets` catalogs. `make deploy` runs release, publication, and deployment through the installed `fwd` command.

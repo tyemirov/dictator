@@ -488,6 +488,10 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - The service gave no errors for 6,600 chunks with random characters. One chunk took 15 to 19 ms on a Mac CPU.
   - A Russian model process used 1.8 GB of system memory on the Mac.
   - Some stresses stay incorrect. One example is `полша́га` in place of `полшага́`. An acute accent in the input corrects them.
+  - RuAccent 1.6.0 replaces 1.5.8.3 and the local corrections for homographs and double stress. Its model files are the same.
+  - Each version gave the same stress in 879 chunks of the Kamu texts.
+  - Each part of a compound has its own stress. An accent or `ё` in one part does not change the other parts.
+  - The prefix `кое-` has no stress. The adverbs `по-моему`, `по-твоему`, and `по-своему` have a fixed stress.
 
   Remaining work:
   - Measure Pocket TTS on the GPU while the other Dictator models are in use.

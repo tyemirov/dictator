@@ -85,6 +85,20 @@ class PocketTextTests(unittest.TestCase):
         )
         self.assertEqual(" ".join(chunk.timeline_text for chunk in chunks), paragraph)
 
+    def test_a_long_russian_sentence_keeps_an_initial_with_the_name(self):
+        chunks = narrative_chunks(
+            "ru",
+            "Вечером в большом старом доме на берегу реки собрались все гости, и хозяин прочитал им стихи,"
+            " которые когда-то написал А. Пушкин для своих друзей и соседей.",
+        )
+        self.assertEqual(
+            [chunk.text for chunk in chunks],
+            [
+                "Вечером в большом старом доме на берегу реки собрались все гости, и хозяин прочитал им стихи,",
+                "которые когда-то написал А. Пушкин для своих друзей и соседей.",
+            ],
+        )
+
     def test_a_long_russian_text_without_clauses_is_bounded(self):
         for text in ("Да, " + "слово " * 80, "а" * 130 + " " + "б" * 130 + ", " + "в" * 130):
             with self.subTest(text=text[:10]):
@@ -111,9 +125,22 @@ class RussianStressTests(unittest.TestCase):
         self.assertEqual(self.mark("щу" * 40, "щ+у" + "щу" * 39), "щу\u0301" + "щу" * 39)
 
     def test_the_sentence_selects_the_stress_of_a_compound(self):
-        self.assertEqual(self.mark("тёмно-синее", "т+ёмно-с+инее"), "тёмно-синее")
         self.assertEqual(self.mark("диван-кровать", "див+ан-кров+ать"), "дива́н-крова́ть")
         self.assertEqual(self.mark("чудо-дерево", "чудо-дерево"), "чу́до-де́рево")
+
+    def test_the_author_selects_the_stress_of_only_one_part_of_a_compound(self):
+        for word, accentuated, expected in (
+            ("тёмно-синее", "т+ёмно-с+инее", "тёмно-си́нее"),
+            ("Ми́ла-красавица", "м+ила-крас+авица", "Ми́ла-краса́вица"),
+            ("диван-крова́ть", "див+ан-кр+овать", "дива́н-крова́ть"),
+            # RuAccent selects no stress in the other part, so the dictionary selects it.
+            ("жёлто-синий", "ж+ёлто-синий", "жёлто-си́ний"),
+            ("всё-таки", "вс+ё-таки", "всё-таки"),
+            ("чьё-либо", "чь+ё-либ+о", "чьё-либо"),
+            ("кто́-нибудь", "кт+о-ниб+удь", "кто́-нибудь"),
+        ):
+            with self.subTest(word=word):
+                self.assertEqual(self.mark(word, accentuated), expected)
 
     def test_the_stress_is_before_a_particle(self):
         for word, expected in (
@@ -122,16 +149,38 @@ class RussianStressTests(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertEqual(self.mark(word, "ком+у-либ+о" if word == "кому-либо" else word), expected)
 
+    def test_the_prefix_of_an_indefinite_word_has_no_stress(self):
+        for word, accentuated, expected in (
+            ("Кое-где", "К+ое-где", "Кое-где́"),
+            ("кое-куда", "к+ое-куд+а", "кое-куда́"),
+            ("кое-чём", "к+ое-чём", "кое-чём"),
+            ("ко́е-где", "к+ое-где", "ко́е-где"),
+        ):
+            with self.subTest(word=word):
+                self.assertEqual(self.mark(word, accentuated), expected)
+
+    def test_a_possessive_adverb_has_its_own_stress(self):
+        for word, accentuated, expected in (
+            ("По-моему", "По-моем+у", "По-мо́ему"),
+            ("по-твоему", "по-твоем+у", "по-тво́ему"),
+            ("по-своему", "по-своем+у", "по-сво́ему"),
+            ("по-моему-то", "по-моем+у-то", "по-мо́ему-то"),
+            ("по-моему́", "по-моем+у", "по-моему́"),
+            ("по моему", "по моем+у", "по моему́"),
+        ):
+            with self.subTest(word=word):
+                self.assertEqual(self.mark(word, accentuated), expected)
+
     def test_the_accents_and_letters_of_the_author_stay(self):
         self.assertEqual(self.mark("Ми́ла пришёл в дом.", "Мил+а пришл+о в д+ом."), "Ми́ла пришёл в дом.")
         self.assertEqual(self.mark("небо", "н+ёбо"), "не́бо")
 
-    def test_ruaccent_gets_the_plain_text_and_can_remove_other_characters(self):
+    def test_ruaccent_gets_the_text_without_the_accents_of_the_author(self):
         received = []
 
         def accentuate(text):
             received.append(text)
-            return "Г+олову 12 Zoo под+умал"
+            return "«Г+олову... 12 № Zoo — под+умал»"
 
         marked = RussianStress(self.dictionary, accentuate).mark("«Го́лову… 12 № Zoo — подумал»")
         self.assertEqual(received, ["«Голову... 12 № Zoo — подумал»"])
@@ -141,33 +190,39 @@ class RussianStressTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.mark("слово и дело", "сл+ово")
 
-    def test_ruaccent_loads_only_local_files(self):
+    def test_ruaccent_loads_only_the_files_of_the_catalog(self):
         import ruaccent
 
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            (root / "dictionary").mkdir()
-            for name, content in (
-                ("omographs", {}), ("yo_words", {}), ("yo_homographs", {}), ("accents_nn", {"слово": "сл+ово"}),
-            ):  # fmt: skip
+        dictionaries = {
+            "omographs": {"потом": ["п+отом", "пот+ом"]}, "yo_words": {}, "yo_homographs": {},
+            "accents_nn": {"слово": "сл+ово", "северо": "сев+еро", "запад": "з+апад"},
+        }  # fmt: skip
+        catalog = json.loads(backend.CATALOG_PATH.read_text(encoding="utf-8"))["ru"]
+        with tempfile.TemporaryDirectory() as temporary, contextlib.ExitStack() as patches:
+            root = Path(temporary) / "stress"
+            for name in catalog:
+                if name.startswith("stress/"):
+                    path = Path(temporary) / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+            for name, content in dictionaries.items():
                 with gzip.open(root / "dictionary" / f"{name}.json.gz", "wt", encoding="utf-8") as output:
                     json.dump(content, output)
-            loaded = []
             package = ruaccent.ruaccent
-            networks = ("OmographModel", "AccentModel", "YoHomographModel", "StressUsagePredictorModel")
-            with contextlib.ExitStack() as patches:
-                for network in networks:
-                    patches.enter_context(
-                        patch.object(getattr(package, network), "load", lambda _, path: loaded.append(Path(path)))
-                    )
-                download = patches.enter_context(patch.object(package, "hf_hub_download"))
+            loaded = []
+            for network in ("OmographModel", "AccentModel", "YoHomographModel", "StressUsagePredictorModel"):
                 patches.enter_context(
-                    patch.object(package.StressUsagePredictorModel, "predict_stress_usage", return_value=[{"entity": "STRESS"}])
+                    patch.object(getattr(package, network), "load", lambda _, path, device: loaded.append(Path(path)))
                 )
-                accentuate = load_ruaccent(root)
-                self.assertEqual(accentuate("Слово"), "Сл+ово")
+            download = patches.enter_context(patch.object(package, "snapshot_download"))
+            for network, prediction in (("YoHomographModel", "predict_yo_homographs"), ("StressUsagePredictorModel", "predict_stress_usage")):
+                patches.enter_context(patch.object(getattr(package, network), prediction, return_value=[]))
+            classify = patches.enter_context(patch.object(package.OmographModel, "classify", return_value=["пот+ом"]))
+            accentuate = load_ruaccent(root)
+            self.assertEqual(accentuate("Потом слово"), "Пот+ом сл+ово")
+            self.assertEqual(classify.call_args.args[1], ["п+отом", "пот+ом"])
+            self.assertEqual(accentuate("северо-запад"), "с+еверо-з+апад")
             download.assert_not_called()
-            catalog = json.loads(backend.CATALOG_PATH.read_text(encoding="utf-8"))["ru"]
             for path in loaded:
                 self.assertIn(f"stress/{path.relative_to(root)}/model.onnx", catalog)
             self.assertEqual(len(loaded), 4)
