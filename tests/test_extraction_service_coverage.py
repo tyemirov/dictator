@@ -19,10 +19,12 @@ from dictator.extraction import service as extraction_service
 
 class _FakePipeline:
     @classmethod
-    def from_pretrained(cls, model_id, use_auth_token=None):
+    def from_pretrained(cls, model_id, *, revision, token):
         pipeline = cls()
         pipeline.model_id = model_id
-        pipeline.token = use_auth_token
+        pipeline.revision = revision
+        pipeline.token = token
+        pipeline.metrics_enabled = extraction_service.os.environ.get("PYANNOTE_METRICS_ENABLED")
         pipeline.device = None
         return pipeline
 
@@ -49,7 +51,6 @@ class ExtractionServiceCoverageTests(unittest.TestCase):
             extraction_service.configure_torch_runtime()
         self.assertTrue(fake_torch.backends.cuda.matmul.allow_tf32)
         self.assertTrue(fake_torch.backends.cudnn.allow_tf32)
-        self.assertEqual(extraction_service.os.environ["TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"], "1")
         self.assertEqual(filterwarnings.call_count, 3)
 
     def test_signal_quality_helpers_and_pipeline_loading(self):
@@ -68,10 +69,13 @@ class ExtractionServiceCoverageTests(unittest.TestCase):
             patch.dict(sys.modules, {"pyannote.audio": types.SimpleNamespace(Pipeline=_FakePipeline)}),
             patch.object(extraction_service, "configure_torch_runtime") as configure,
             patch.object(extraction_service.os, "getenv", return_value="hf-token"),
+            patch.dict(extraction_service.os.environ, {"PYANNOTE_METRICS_ENABLED": "true"}),
         ):
             pipeline = extraction_service.load_diarization_pipeline()
         configure.assert_called_once()
-        self.assertEqual(pipeline.model_id, extraction_service.DIARIZATION_MODEL)
+        self.assertEqual(pipeline.model_id, "pyannote/speaker-diarization-community-1")
+        self.assertEqual(pipeline.revision, extraction_service.DIARIZATION_MODEL_REVISION)
+        self.assertEqual(pipeline.metrics_enabled, "false")
         self.assertEqual(pipeline.token, "hf-token")
         self.assertEqual(pipeline.device, "device:cpu")
 

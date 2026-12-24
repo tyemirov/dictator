@@ -58,7 +58,8 @@ class ProcessingModels:
 
     def speakers(self, request):
         self.speaker_inputs.append(request["waveform"])
-        return SimpleNamespace(itertracks=lambda **kwargs: [(SimpleNamespace(start=0.0, end=0.4), None, "speaker")])
+        turns = SimpleNamespace(itertracks=lambda **kwargs: [(SimpleNamespace(start=0.0, end=0.4), None, "speaker")])
+        return SimpleNamespace(speaker_diarization=turns)
 
 
 class FailingProcessingModels(ProcessingModels):

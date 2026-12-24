@@ -828,6 +828,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
         class FakeResult:
             def __init__(self, tracks):
                 self._tracks = tracks
+                self.speaker_diarization = self
             def itertracks(self, yield_label=True):
                 return iter(self._tracks)
 
@@ -899,7 +900,8 @@ class ServiceLogicCoverageTests(unittest.TestCase):
         self.assertIs(loaded, fake_pipeline)
         from_pretrained.assert_called_once_with(
             extraction_module.DIARIZATION_MODEL,
-            use_auth_token="hf-token",
+            revision=extraction_module.DIARIZATION_MODEL_REVISION,
+            token="hf-token",
         )
         fake_pipeline.to.assert_called_once_with("device:cpu")
 

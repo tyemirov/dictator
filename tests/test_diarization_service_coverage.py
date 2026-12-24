@@ -51,6 +51,7 @@ class _Turn:
 class _DiarizationResult:
     def __init__(self, tracks):
         self._tracks = tracks
+        self.speaker_diarization = self
 
     def itertracks(self, yield_label=False):
         for item in self._tracks:

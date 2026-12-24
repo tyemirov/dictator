@@ -59,7 +59,7 @@ def assert_dependency_imports() -> None:
     import whisper  # noqa: F401
     import whisperx  # noqa: F401
 
-    assert pyannote.audio.__version__.startswith("3.4."), pyannote.audio.__version__
+    assert pyannote.audio.__version__.startswith("4.2."), pyannote.audio.__version__
     assert importlib.util.find_spec("flash_attn") is not None, "flash_attn is not installed"
     subprocess.run(["sox", "--version"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

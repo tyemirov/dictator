@@ -9,9 +9,7 @@ soundfile
 numpy
 torchcodec==0.7.*
 openai-whisper
-pyannote.audio==3.4.*
-# pyannote.audio 3.4 passes use_auth_token into SpeechBrain; 1.1.0 removed it.
-speechbrain==1.0.3
+pyannote.audio==4.2.*
 librosa
 qwen-tts==0.1.1
 # dictator/synthesis/pocket/worker.py uses an internal method of this exact version.
@@ -20,7 +18,8 @@ pocket-tts==4.0.1
 tokenizers==0.22.*
 # The comparison of Russian stress in F005 used this exact version.
 ruaccent==1.6.0
-whisperx
+# Later releases align punctuation as speech, so a word before a pause ends up to 0.6 seconds late.
+whisperx==3.8.2
 
 # text rules + configuration files
 regex

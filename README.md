@@ -53,6 +53,7 @@ mkdir -p output
 
 Save an English recording with at least 20 seconds of clear speech as
 `output/recording.wav`. Set `HF_TOKEN` in your shell for the diarization model.
+The account of this token must accept the conditions of [`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1).
 Extract a reference clip, then listen to it.
 
 ```bash
@@ -466,7 +467,7 @@ FWD runs `make ci` during `make deploy`. For other work, use `make test` and sel
 
 This project is proprietary software. All rights reserved by Marco Polo Research Lab.
 
-Qwen3-TTS, Whisper, and Silero licenses apply to their respective models. Review Silero model licensing before commercial use.
+Qwen3-TTS, Whisper, pyannote, and Silero licenses apply to their respective models. Review Silero model licensing before commercial use.
 The Pocket TTS models and narrator have their own [credits and licenses](dictator/synthesis/pocket/NOTICE.md).
 
 See the [LICENSE](./LICENSE) file for details.

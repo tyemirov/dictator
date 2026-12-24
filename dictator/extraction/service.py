@@ -34,10 +34,10 @@ MAX_SPEECH_RATE = 4.0
 MAX_CENTROID_HZ = 4_000
 MIN_CENTROID_HZ = 500
 PUBLIC_SIZES = {"tiny", "base", "small", "medium", "large-v2", "large-v3"}
-DIARIZATION_MODEL_ID = "pyannote/speaker-diarization"
-DIARIZATION_MODEL_REVISION = "2.1"
-DIARIZATION_MODEL = f"{DIARIZATION_MODEL_ID}@{DIARIZATION_MODEL_REVISION}"
+DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"
+DIARIZATION_MODEL_REVISION = "3533c8cf8e369892e6b79ff1bf80f7b0286a54ee"
 DIARIZATION_TOKEN_ENV = "HF_TOKEN"
+DIARIZATION_METRICS_ENV = "PYANNOTE_METRICS_ENABLED"
 PRE_ROLL_SEC = 0.2
 POST_ROLL_SEC = 0.2
 
@@ -52,8 +52,6 @@ def timed(tag: str) -> Iterator[None]:
 
 def configure_torch_runtime() -> None:
     """Apply runtime tweaks lazily so imports stay side-effect light."""
-    # Legacy pyannote 2.1 checkpoints require full pickle loads with Torch 2.6+.
-    os.environ.setdefault("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1")
     if hasattr(torch, "backends") and hasattr(torch.backends, "cuda"):
         cuda_backend = getattr(torch.backends, "cuda", None)
         if cuda_backend is not None and hasattr(cuda_backend, "matmul"):
@@ -107,6 +105,8 @@ def require_diarization_token() -> str:
 def load_diarization_pipeline() -> object:
     """Load the pyannote diarization pipeline."""
     configure_torch_runtime()
+    # By default, pyannote sends the duration of each audio file to its own service.
+    os.environ[DIARIZATION_METRICS_ENV] = "false"
     from pyannote.audio import Pipeline
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -114,7 +114,8 @@ def load_diarization_pipeline() -> object:
     with timed("load_diarization_pipeline"):
         pipeline = Pipeline.from_pretrained(
             DIARIZATION_MODEL,
-            use_auth_token=token,
+            revision=DIARIZATION_MODEL_REVISION,
+            token=token,
         )
         pipeline.to(device)
         return pipeline
