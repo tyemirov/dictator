@@ -244,7 +244,7 @@ def run_diarization(
     )
     raw_tracks = [
         (float(turn.start), float(turn.end), str(speaker_label))
-        for turn, _, speaker_label in diarization_result.itertracks(yield_label=True)
+        for turn, _, speaker_label in diarization_result.speaker_diarization.itertracks(yield_label=True)
     ]
     speaker_segments = build_speaker_segments(raw_tracks)
     if not speaker_segments:

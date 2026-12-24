@@ -1,3 +1,5 @@
+import contextlib
+import gzip
 import inspect
 import json
 import os
@@ -11,7 +13,7 @@ import threading
 import time
 import types
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 import wave
 
 import numpy as np
@@ -22,7 +24,8 @@ from dictator.storage import LocalArtifactStore
 from dictator.synthesis import SynthesisConfig
 from dictator.synthesis.models import SynthesisEngine, SynthesisTextFormat
 from dictator.synthesis.pocket import LANGUAGES, SAMPLE_RATE_HZ, backend, worker
-from dictator.synthesis.pocket.text import SEEDS, RussianStress, narrative_chunks
+from dictator.synthesis.pocket.stress import RussianStress, StressDictionary, load_ruaccent
+from dictator.synthesis.pocket.text import SEEDS, narrative_chunks
 from dictator.synthesis.service import SpeechSynthesisService
 from dictator.synthesis.stop import never_stop
 from dictator.synthesis.text import looks_like_ssml
@@ -67,17 +70,162 @@ class PocketTextTests(unittest.TestCase):
         self.assertLessEqual(max(len(chunk.timeline_text) for chunk in chunks), 145)
         self.assertEqual("".join(chunk.timeline_text for chunk in chunks).replace(" ", ""), words.replace(" ", ""))
 
-    def test_russian_stress_uses_context_dictionary_and_author_accents(self):
-        self.assertEqual(
-            narrative_chunks("ru", "На краю поля, из леса, с синей лентой, стакан молока.")[0].text,
-            "На краю́ поля, из ле́са, с си́ней лентой, стакан молока́.",
+    def test_a_long_russian_sentence_stops_after_a_clause(self):
+        paragraph = (
+            "Она смотрела на строчку, которую только что прочла, а Фёдор подвинул записку поближе к ней,"
+            " оставив её в светлом кругу между двумя старыми лампами."
         )
-        stress = RussianStress(worker.VoiceFile("ru", VOICES / "ru.bin").stress)
+        chunks = narrative_chunks("ru", paragraph)
         self.assertEqual(
-            stress.mark("Ми́ла видела огоньков, А́нна пришёл. Zoo 12!"), "Ми́ла ви́дела огонько́в, А́нна пришёл. Zoo 12!"
+            [chunk.text for chunk in chunks],
+            [
+                "Она смотрела на строчку, которую только что прочла, а Фёдор подвинул записку поближе к ней,",
+                "оставив её в светлом кругу между двумя старыми лампами.",
+            ],
         )
-        self.assertEqual(stress.mark("щщщ " + "а" * 70), "щщщ " + "а" * 70)
-        self.assertEqual(RussianStress([]).mark("дом"), "дом")
+        self.assertEqual(" ".join(chunk.timeline_text for chunk in chunks), paragraph)
+
+    def test_a_long_russian_sentence_keeps_an_initial_with_the_name(self):
+        chunks = narrative_chunks(
+            "ru",
+            "Вечером в большом старом доме на берегу реки собрались все гости, и хозяин прочитал им стихи,"
+            " которые когда-то написал А. Пушкин для своих друзей и соседей.",
+        )
+        self.assertEqual(
+            [chunk.text for chunk in chunks],
+            [
+                "Вечером в большом старом доме на берегу реки собрались все гости, и хозяин прочитал им стихи,",
+                "которые когда-то написал А. Пушкин для своих друзей и соседей.",
+            ],
+        )
+
+    def test_a_long_russian_text_without_clauses_is_bounded(self):
+        for text in ("Да, " + "слово " * 80, "а" * 130 + " " + "б" * 130 + ", " + "в" * 130):
+            with self.subTest(text=text[:10]):
+                chunks = narrative_chunks("ru", text)
+                self.assertLessEqual(max(len(chunk.timeline_text) for chunk in chunks), 145)
+                self.assertEqual(" ".join(chunk.timeline_text for chunk in chunks).replace(" ", ""), text.replace(" ", ""))
+                self.assertTrue(all(chunk.text[-1] in ".," for chunk in chunks))
+
+
+class RussianStressTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.dictionary = StressDictionary(worker.VoiceFile("ru", VOICES / "ru.bin").stress)
+
+    def mark(self, text, accentuated):
+        return RussianStress(self.dictionary, lambda _: accentuated).mark(text)
+
+    def test_the_dictionary_marks_a_word_with_one_possible_stress(self):
+        self.assertEqual(self.mark("Она подняла огоньков.", "Он+а п+одняла +огоньков."), "Она́ подняла́ огонько́в.")
+        self.assertEqual(RussianStress(StressDictionary([]), str).mark("слово"), "слово")
+
+    def test_the_sentence_selects_the_stress_of_homographs_and_unknown_words(self):
+        self.assertEqual(self.mark("В полуночи, на краю леса", "В пол+уночи, на кра+ю л+еса"), "В полу́ночи, на краю́ ле́са")
+        self.assertEqual(self.mark("щу" * 40, "щ+у" + "щу" * 39), "щу\u0301" + "щу" * 39)
+
+    def test_the_sentence_selects_the_stress_of_a_compound(self):
+        self.assertEqual(self.mark("диван-кровать", "див+ан-кров+ать"), "дива́н-крова́ть")
+        self.assertEqual(self.mark("чудо-дерево", "чудо-дерево"), "чу́до-де́рево")
+
+    def test_the_author_selects_the_stress_of_only_one_part_of_a_compound(self):
+        for word, accentuated, expected in (
+            ("тёмно-синее", "т+ёмно-с+инее", "тёмно-си́нее"),
+            ("Ми́ла-красавица", "м+ила-крас+авица", "Ми́ла-краса́вица"),
+            ("диван-крова́ть", "див+ан-кр+овать", "дива́н-крова́ть"),
+            # RuAccent selects no stress in the other part, so the dictionary selects it.
+            ("жёлто-синий", "ж+ёлто-синий", "жёлто-си́ний"),
+            ("всё-таки", "вс+ё-таки", "всё-таки"),
+            ("чьё-либо", "чь+ё-либ+о", "чьё-либо"),
+            ("кто́-нибудь", "кт+о-ниб+удь", "кто́-нибудь"),
+        ):
+            with self.subTest(word=word):
+                self.assertEqual(self.mark(word, accentuated), expected)
+
+    def test_the_stress_is_before_a_particle(self):
+        for word, expected in (
+            ("чем-нибудь", "че́м-нибудь"), ("Что-то", "Что́-то"), ("кому-либо", "кому́-либо"), ("давно-то", "давно́-то"),
+        ):  # fmt: skip
+            with self.subTest(word=word):
+                self.assertEqual(self.mark(word, "ком+у-либ+о" if word == "кому-либо" else word), expected)
+
+    def test_the_prefix_of_an_indefinite_word_has_no_stress(self):
+        for word, accentuated, expected in (
+            ("Кое-где", "К+ое-где", "Кое-где́"),
+            ("кое-куда", "к+ое-куд+а", "кое-куда́"),
+            ("кое-чём", "к+ое-чём", "кое-чём"),
+            ("ко́е-где", "к+ое-где", "ко́е-где"),
+        ):
+            with self.subTest(word=word):
+                self.assertEqual(self.mark(word, accentuated), expected)
+
+    def test_a_possessive_adverb_has_its_own_stress(self):
+        for word, accentuated, expected in (
+            ("По-моему", "По-моем+у", "По-мо́ему"),
+            ("по-твоему", "по-твоем+у", "по-тво́ему"),
+            ("по-своему", "по-своем+у", "по-сво́ему"),
+            ("по-моему-то", "по-моем+у-то", "по-мо́ему-то"),
+            ("по-моему́", "по-моем+у", "по-моему́"),
+            ("по моему", "по моем+у", "по моему́"),
+        ):
+            with self.subTest(word=word):
+                self.assertEqual(self.mark(word, accentuated), expected)
+
+    def test_the_accents_and_letters_of_the_author_stay(self):
+        self.assertEqual(self.mark("Ми́ла пришёл в дом.", "Мил+а пришл+о в д+ом."), "Ми́ла пришёл в дом.")
+        self.assertEqual(self.mark("небо", "н+ёбо"), "не́бо")
+
+    def test_ruaccent_gets_the_text_without_the_accents_of_the_author(self):
+        received = []
+
+        def accentuate(text):
+            received.append(text)
+            return "«Г+олову... 12 № Zoo — под+умал»"
+
+        marked = RussianStress(self.dictionary, accentuate).mark("«Го́лову… 12 № Zoo — подумал»")
+        self.assertEqual(received, ["«Голову... 12 № Zoo — подумал»"])
+        self.assertEqual(marked, "«Го́лову… 12 № Zoo — поду́мал»")
+
+    def test_another_sequence_of_letters_is_an_error(self):
+        with self.assertRaises(ValueError):
+            self.mark("слово и дело", "сл+ово")
+
+    def test_ruaccent_loads_only_the_files_of_the_catalog(self):
+        import ruaccent
+
+        dictionaries = {
+            "omographs": {"потом": ["п+отом", "пот+ом"]}, "yo_words": {}, "yo_homographs": {},
+            "accents_nn": {"слово": "сл+ово", "северо": "сев+еро", "запад": "з+апад"},
+        }  # fmt: skip
+        catalog = json.loads(backend.CATALOG_PATH.read_text(encoding="utf-8"))["ru"]
+        with tempfile.TemporaryDirectory() as temporary, contextlib.ExitStack() as patches:
+            root = Path(temporary) / "stress"
+            for name in catalog:
+                if name.startswith("stress/"):
+                    path = Path(temporary) / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.touch()
+            for name, content in dictionaries.items():
+                with gzip.open(root / "dictionary" / f"{name}.json.gz", "wt", encoding="utf-8") as output:
+                    json.dump(content, output)
+            package = ruaccent.ruaccent
+            loaded = []
+            for network in ("OmographModel", "AccentModel", "YoHomographModel", "StressUsagePredictorModel"):
+                patches.enter_context(
+                    patch.object(getattr(package, network), "load", lambda _, path, device: loaded.append(Path(path)))
+                )
+            download = patches.enter_context(patch.object(package, "snapshot_download"))
+            for network, prediction in (("YoHomographModel", "predict_yo_homographs"), ("StressUsagePredictorModel", "predict_stress_usage")):
+                patches.enter_context(patch.object(getattr(package, network), prediction, return_value=[]))
+            classify = patches.enter_context(patch.object(package.OmographModel, "classify", return_value=["пот+ом"]))
+            accentuate = load_ruaccent(root)
+            self.assertEqual(accentuate("Потом слово"), "Пот+ом сл+ово")
+            self.assertEqual(classify.call_args.args[1], ["п+отом", "пот+ом"])
+            self.assertEqual(accentuate("северо-запад"), "с+еверо-з+апад")
+            download.assert_not_called()
+            for path in loaded:
+                self.assertIn(f"stress/{path.relative_to(root)}/model.onnx", catalog)
+            self.assertEqual(len(loaded), 4)
 
 
 class PocketWorkerTests(unittest.TestCase):
@@ -141,11 +289,13 @@ class PocketWorkerTests(unittest.TestCase):
                     patch.dict(sys.modules, {"pocket_tts": package}),
                     patch.dict("os.environ", {}),
                     patch.object(torch, "set_num_threads") as threads,
+                    patch.object(worker, "load_ruaccent", return_value=str) as load_stress,
                     patch.object(torch.Tensor, "to", lambda tensor, device: moved.append(device) or tensor),
                 ):
                     narrator = worker.Narrator(language, root, "cuda:0")
                     self.assertEqual(os.environ["KPOCKET_TTS_ERROR_WITHOUT_EOS"], "1")
                 threads.assert_called_once_with(1)
+                self.assertEqual(load_stress.call_args_list, [call(root / "stress")] if language == "ru" else [])
                 model.to.assert_called_once_with("cuda:0")
                 self.assertEqual(set(moved), {"cuda:0"})
                 self.assertEqual(steps, [decode_steps])
@@ -161,11 +311,11 @@ class PocketWorkerTests(unittest.TestCase):
                 torch.manual_seed(seed)
                 torch.randn(32)
                 np.testing.assert_array_equal(first, torch.cat((torch.rand(3), torch.rand(2))).numpy())
-                call = model._generate_audio_stream_short_text.call_args.kwargs
-                self.assertEqual(call["frames_after_eos"], 3)
-                self.assertIs(call["copy_state"], True)
-                self.assertEqual(call["text_to_generate"].replace("\u0301", ""), text)
-                self.assertEqual("\u0301" in call["text_to_generate"], language == "ru")
+                spoken = model._generate_audio_stream_short_text.call_args.kwargs
+                self.assertEqual(spoken["frames_after_eos"], 3)
+                self.assertIs(spoken["copy_state"], True)
+                self.assertEqual(spoken["text_to_generate"].replace("\u0301", ""), text)
+                self.assertEqual("\u0301" in spoken["text_to_generate"], language == "ru")
                 narrator.speak("Два слова.", seed)
                 self.assertEqual(model._generate_audio_stream_short_text.call_args.kwargs["frames_after_eos"], 5)
 
@@ -621,6 +771,7 @@ class PocketPrefetchTests(unittest.TestCase):
         digest = prefetch._sha256_file(self.root / "voices" / "en.bin")
         self.files = {
             "model.safetensors": {"url": "https://example.invalid/model", "sha256": digest},
+            "stress/nn/model.onnx": {"url": "https://example.invalid/stress", "sha256": digest},
             "voice.bin": {"bundled": "voices/en.bin", "sha256": digest},
         }
         self.catalog = self.root / "catalog.json"
@@ -630,7 +781,7 @@ class PocketPrefetchTests(unittest.TestCase):
         self.addCleanup(download.stop)
 
     def test_the_command_installs_every_engine(self):
-        silero = self.root / "out" / "silero" / "v5_5_ru.pt"
+        silero = self.root / "out" / "silero" / "v5_6_ru.pt"
         silero.parent.mkdir(parents=True)
         silero.write_bytes(b"old")
         (self.root / "out" / "qwen3").mkdir()
@@ -643,8 +794,8 @@ class PocketPrefetchTests(unittest.TestCase):
             self.assertEqual(prefetch.main(), 0)
         qwen3.assert_called_once()
         self.assertEqual(silero.read_bytes(), b"voice")
-        installed = sorted(path.name for path in (self.root / "out" / "pocket_tts" / "en").iterdir())
-        self.assertEqual(installed, ["model.safetensors", "voice.bin"])
+        installed = self.root / "out" / "pocket_tts" / "en"
+        self.assertEqual({name for name in self.files if (installed / name).is_file()}, set(self.files))
 
     def test_a_file_with_another_digest_is_rejected(self):
         self.files["model.safetensors"]["sha256"] = "0" * 64

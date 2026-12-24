@@ -18,14 +18,16 @@ SEEDS = {"en": 626, "fr": 626, "es": 626, "ru": 1}
 DECODE_STEPS = {"en": 1, "fr": 1, "es": 1, "ru": 8}
 CHUNK_CHARS = 145
 SENTENCE_BREAK_CHARS = 46
+CLAUSE_BREAK_CHARS = 40
 LONGEST_WORD_CHARS = 120
-ACUTE = "\u0301"
 
 _SPEAKABLE = regex.compile(r"[\p{L}\p{N}]")
 _CONTROLS = regex.compile(r"[^\P{Cc}\s]")
 _PARAGRAPH_BREAK = regex.compile(r"\n\s*\n")
 _SENTENCE_END = regex.compile(r"""[.!…]["”'’»)]*\Z""")
 _SPOKEN_END = regex.compile(r"""[.!?…]["”'’»)]*\Z""")
+_CLAUSE_END = regex.compile(r"""[.!?…,;:]["”'’»)]*(?=\s|\Z)""")
+_RUSSIAN_END = regex.compile(r"""[.!?…,;:]["”'’»)]*\Z""")
 # A title before a name ends with a period but never ends a sentence.
 _TITLE = regex.compile(r"(?:Mr|Mrs|Ms|Dr|Drs|Prof|St|Mt|Jr|Sr|Sra|Srta|Dra|Mme|Mlle|Capt|Rev)")
 _LAST_ABBREVIATION = regex.compile(r"""(?:^|[\s"“«(‘'—])(\p{L}+)\.\Z""")
@@ -49,25 +51,6 @@ _PLACE = {
     )
 }
 
-# The stress dictionary abstains on homographs. A local cue resolves common constructions.
-_BEFORE = r"(^|[^\p{L}\p{M}])"
-_AFTER = r"(?![\p{L}\p{M}])"
-_RUSSIAN_CONTEXT = tuple(
-    (regex.compile(_BEFORE + pattern + _AFTER, regex.IGNORECASE), replacement)
-    for pattern, replacement in (
-        (r"(на краю)()", rf"\1\2{ACUTE}\3"),
-        (
-            r"((?:краю́?|края|из|посреди|возле|среди|вдоль|около|окраине|опушке) ле)(са)",
-            rf"\1\2{ACUTE}\3",
-        ),
-        (r"((?:с|в|на|по|из|у|к) си)(ней)", rf"\1\2{ACUTE}\3"),
-        (
-            r"((?:миск[ауи]|чашк[ауи]|бутылк[ауи]|стакан|кувшин|пакет|литр|капля|глоток) молока)()",
-            rf"\1\2{ACUTE}\3",
-        ),
-    )
-)
-
 
 def has_speech(text: str) -> bool:
     """Tell whether the text contains a letter or a digit."""
@@ -89,6 +72,9 @@ def _paragraph_lines(language: str, paragraph: str) -> Sequence[str]:
     lines: list[str] = []
     line = ""
     for word in _spoken_words(paragraph):
+        while language == "ru" and line and len(line) + len(word) >= CHUNK_CHARS:
+            spoken, line = _split_at_clause(line)
+            lines.append(spoken)
         dialogue = language == "es" and _SPANISH_QUESTION.match(word) is not None
         attribution = language == "es" and line.endswith("—.")
         sentence = _SENTENCE_END.search(line) is not None and not attribution and not _held_abbreviation(line)
@@ -102,6 +88,17 @@ def _paragraph_lines(language: str, paragraph: str) -> Sequence[str]:
     if line:
         lines.append(line)
     return lines
+
+
+def _split_at_clause(line: str) -> tuple[str, str]:
+    """Split a full line after its last clause, or at its end if it has no clause of a useful length."""
+    ends = [
+        end.end()
+        for end in _CLAUSE_END.finditer(line)
+        if end.end() >= CLAUSE_BREAK_CHARS and not _held_abbreviation(line[: end.end()])
+    ]
+    end = ends[-1] if ends else len(line)
+    return line[:end], line[end:].lstrip()
 
 
 def _spoken_words(paragraph: str) -> list[str]:
@@ -124,10 +121,8 @@ def _held_abbreviation(line: str) -> bool:
 def _prompt(language: str, line: str) -> str:
     value = unicodedata.normalize("NFC", line)
     if language == "ru":
-        for pattern, replacement in _RUSSIAN_CONTEXT:
-            value = pattern.sub(replacement, value)
-    else:
-        value = _pause_cues(language, value)
+        return value if _RUSSIAN_END.search(value) else value + "."
+    value = _pause_cues(language, value)
     return value if _SPOKEN_END.search(value) else value + "."
 
 
@@ -157,51 +152,3 @@ def _pause_cues(language: str, value: str) -> str:
         value = regex.sub(r"[¡¿]", "", value)
     value = _PLACE[language].sub(r"\1, ", value)
     return regex.sub(r"([.!?…])\s*[,;:]", r"\1", " ".join(value.split()))
-
-
-class RussianStress:
-    """Marks the stressed vowel of a Russian word from the bundled dictionary.
-
-    The dictionary is an acyclic graph of 32-bit edges. The high byte is one
-    CP1251 letter or its stressed form, bits 2-23 are the target node, bit 1
-    ends the edge list of a node, and bit 0 ends a word.
-    """
-
-    _PLAIN = {
-        129: 224, 144: 224, 131: 229, 154: 229, 184: 229, 140: 232, 157: 232, 156: 238, 158: 238,
-        159: 243, 161: 243, 165: 251, 178: 251, 179: 253, 188: 253, 186: 254, 189: 254, 190: 255, 191: 255,
-    }  # fmt: skip
-    _STRESSED = frozenset((144, 154, 157, 158, 159, 178, 179, 186, 191))
-    _WORD = regex.compile(rf"[А-Яа-яЁё{ACUTE}]+")
-    _LONGEST_WORD = 63
-
-    def __init__(self, edges: Sequence[int]) -> None:
-        self._edges = edges
-
-    def mark(self, text: str) -> str:
-        """Add an acute accent. A word with an accent or `ё` keeps the choice of the author."""
-        return self._WORD.sub(lambda match: self._mark_word(match[0]), text)
-
-    def _mark_word(self, word: str) -> str:
-        if ACUTE in word or "ё" in word.lower() or len(word) > self._LONGEST_WORD:
-            return word
-        index = self._stress([224 + (ord(letter) - 1040) % 32 for letter in word], 0, 0, -1)
-        return word if index < 0 else word[: index + 1] + ACUTE + word[index + 1 :]
-
-    def _stress(self, letters: list[int], index: int, node: int, stressed: int) -> int:
-        while node < len(self._edges):
-            edge = int(self._edges[node])
-            label = edge >> 24
-            if self._PLAIN.get(label, label) == letters[index]:
-                position = index if label in self._STRESSED else stressed
-                if index + 1 == len(letters):
-                    if edge & 1:
-                        return position
-                elif target := (edge & 0xFFFFFF) >> 2:
-                    found = self._stress(letters, index + 1, target, position)
-                    if found >= 0:
-                        return found
-            if edge & 2:
-                return -1
-            node += 1
-        return -1

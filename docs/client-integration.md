@@ -340,6 +340,7 @@ Rules:
 - Qwen3 voice cloning requires `speaker_artifact_id` and `speaker_transcript_text`
 - Silero Russian TTS uses preset speakers returned by `list_synthesis_voices(...)`, defaults to `baya`, and currently accepts `aidar`, `baya`, `kseniya`, `eugene`, or `xenia`
 - Silero Russian TTS accepts SSML text with `<speak>`, `<break>`, `<prosody>`, `<p>`, and `<s>`; SSML can be requested explicitly with `text_format=SYNTHESIS_TEXT_FORMAT_SSML`, and omitted text format auto-detects a `<speak>` root for Silero only
+- The spoken text of one Silero SSML request can have a maximum of 600 characters. Longer plain text is divided automatically.
 - Pocket TTS is used only when `synthesis_engine` is `SYNTHESIS_ENGINE_POCKET_TTS`. See [Pocket TTS](#pocket-tts).
 - set exactly one of `text` or `text_artifact_id`
 - after a client cancels, or the deadline of a direct request passes, synthesis stops before the next chunk. The service removes the incomplete output.
@@ -443,7 +444,7 @@ It needs no reference sample and no external speech service.
 - Separate paragraphs with a blank line. A chunk never crosses a paragraph boundary.
 - The service adds no pause between chunks. The timeline contains the original words.
 - `max_duration_seconds` keeps complete chunks and omits the first chunk that does not fit.
-- In Russian text, write numbers and Latin names in Russian words. The Russian model does not support digits or Latin letters. Acute accents and `ё` in the text set the pronunciation.
+- In Russian text, write numbers and Latin names in Russian words. The Russian model does not support digits or Latin letters. The service selects the stress of each word from a dictionary and the sentence. Acute accents and `ё` in the text replace that selection. In a compound, they replace it only for the part that contains them. The service does not change `е` to `ё`.
 
 List the voices, then synthesize with each language:
 

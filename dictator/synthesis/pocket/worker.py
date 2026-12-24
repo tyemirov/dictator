@@ -13,7 +13,8 @@ import signal
 import struct
 import threading
 
-from .text import DECODE_STEPS, RussianStress
+from .stress import STRESS_DIRECTORY, RussianStress, StressDictionary, load_ruaccent
+from .text import DECODE_STEPS
 
 PACKAGE_CONFIGS = {"en": "english", "fr": "french", "es": "spanish"}
 READY = "ready"
@@ -113,7 +114,11 @@ class Narrator:
         self._model.to(device)
         voice = VoiceFile(language, directory / "voice.bin")
         self._state = voice.model_state(device)
-        self._stress = RussianStress(voice.stress) if voice.stress is not None else None
+        self._stress = (
+            RussianStress(StressDictionary(voice.stress), load_ruaccent(directory / STRESS_DIRECTORY))
+            if voice.stress is not None
+            else None
+        )
 
     def speak(self, text: str, seed: int):
         """Return the samples for one utterance. The text goes to the model without other changes."""

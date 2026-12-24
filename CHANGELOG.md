@@ -9,12 +9,18 @@
 ### Improvements ⚙️
 - Adopted the permanent versionless selected manifest and preserved the current Dictator resource topology.
 - Changed the Russian Pocket TTS take and used eight decode steps for a smoother voice.
+- Used RuAccent 1.6.0 to select the stress of Russian homographs and of words that the bundled dictionary does not contain.
+- Changed the Silero Russian model from `v5_5_ru` to `v5_6_ru`, which adds emphasis and exclamations.
+- Changed speaker diarization from the pyannote 2.1 pipeline to `speaker-diarization-community-1` with `pyannote.audio` 4.2. The account of `HF_TOKEN` must accept the conditions of this model. Dictator turns off the pyannote usage reports.
+- Set `whisperx` to version 3.8.2. Later releases include the pause after a comma or a period in the time of the word.
+- Split a long Russian sentence for Pocket TTS after a clause. The split no longer adds a period in the middle of a phrase.
 - Preserved plain-text synthesis behavior while allowing Silero to auto-detect a `<speak>` root when `text_format` is unspecified.
 - Moved the deployment manifest to the FWD `resources`, `artifacts`, and `targets` catalogs. `make deploy` runs release, publication, and deployment through the installed `fwd` command.
 - Removed the release tag workflow and its reusable test job. FWD selects and creates release tags and runs `make ci`.
 
 ### Bug Fixes 🐛
 - Stopped synthesis with each engine after a cancellation, or after the deadline of a direct request. The service removes the incomplete output.
+- Decreased the Silero chunk limit from 900 to 600 characters. Silero failed when a chunk gave more than 62.5 seconds of speech. The limit also applies to the spoken text of one SSML request.
 - Changed synchronous diarization to return a typed job-required gRPC status before the hosted proxy deadline.
 
 ### Testing 🧪

@@ -53,6 +53,7 @@ mkdir -p output
 
 Save an English recording with at least 20 seconds of clear speech as
 `output/recording.wav`. Set `HF_TOKEN` in your shell for the diarization model.
+The account of this token must accept the conditions of [`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1).
 Extract a reference clip, then listen to it.
 
 ```bash
@@ -236,9 +237,9 @@ The compose setup mounts persistent caches for Hugging Face, Whisper, and Torch 
 * `HF_TOKEN` is required in the container environment and should be exported in your shell before starting Dictator.
 * Both `Dockerfile` and `Dockerfile.gpu` use multi-stage builds so compilers and other build-only packages stay out of the final runtime image.
 * `Dockerfile.gpu` installs the CUDA 12.8 Torch wheel set and is the supported runtime image.
-* `Dockerfile.gpu` now prefetches the default Qwen voice-cloning model, `Qwen/Qwen3-TTS-12Hz-1.7B-Base`, and the Silero Russian `v5_5_ru` preset-speaker model into `/opt/models` during the image build, so the synthesis engines do not need to download weights on first container startup. The Silero package is verified with `DICTATOR_SILERO_RU_MODEL_SHA256` before it is loaded.
-* `Dockerfile.gpu` also installs the four Pocket TTS models and narrator files in `/opt/models/pocket_tts`. [The catalog](dictator/synthesis/pocket/catalog.json) pins the source revision, size, and SHA-256 digest of each file.
-* Pocket TTS runs on the GPU in worker processes. Each worker holds the model of one language. Simultaneous requests in one language can use more than one worker. `DICTATOR_POCKET_TTS_MAX_WORKERS` (default `4`) limits the workers. If more languages than this limit are in use, the service loads a model again at each change of language.
+* `Dockerfile.gpu` now prefetches the default Qwen voice-cloning model, `Qwen/Qwen3-TTS-12Hz-1.7B-Base`, and the Silero Russian `v5_6_ru` preset-speaker model into `/opt/models` during the image build, so the synthesis engines do not need to download weights on first container startup. The Silero package is verified with `DICTATOR_SILERO_RU_MODEL_SHA256` before it is loaded.
+* `Dockerfile.gpu` also installs the four Pocket TTS models and narrator files in `/opt/models/pocket_tts`. [The catalog](dictator/synthesis/pocket/catalog.json) pins the source revision, size, and SHA-256 digest of each file. The Russian files include 500 MB of RuAccent data for word stress.
+* Pocket TTS runs on the GPU in worker processes. Each worker holds the model of one language. Simultaneous requests in one language can use more than one worker. `DICTATOR_POCKET_TTS_MAX_WORKERS` (default `4`) limits the workers. A Russian worker uses approximately 1 GB more system memory than the other workers. If more languages than this limit are in use, the service loads a model again at each change of language.
 * That `1.7B` default is the quality-first choice for voice cloning, not the smallest one. Expect a larger GPU image and a slower bake/prefetch step than with the lighter `0.6B` model.
 * `Dockerfile.gpu` also installs the official `flash-attn` wheel for Torch 2.8 / CUDA 12 and the `sox` binary so the baked Qwen3 runtime has its intended acceleration and toolchain available at startup.
 * The published container package is `ghcr.io/tyemirov/dictator`.
@@ -395,7 +396,7 @@ optional arguments
 * Voice cloning now uses **Qwen3-TTS** only.
 * The default model is `Qwen/Qwen3-TTS-12Hz-1.7B-Base`.
 * Qwen3-TTS uses the full speaker sample plus its transcript and packs sentences by tokenizer budget.
-* The gRPC synthesis service defaults `language_code=ru` requests with no explicit engine and no reference-speaker fields to **Silero `v5_5_ru`** at 24 kHz, using preset speaker `baya` unless `preset_speaker` is set to another discovered Silero speaker (`aidar`, `baya`, `kseniya`, `eugene`, or `xenia`); callers can discover Silero preset speakers with `ListSynthesisVoices`, request another positive output sample rate with `audio_format.sample_rate_hz`, and pass Silero-only SSML via `text_format=SYNTHESIS_TEXT_FORMAT_SSML` for `<break>`, `<prosody>`, `<p>`, and `<s>` controls.
+* The gRPC synthesis service defaults `language_code=ru` requests with no explicit engine and no reference-speaker fields to **Silero `v5_6_ru`** at 24 kHz, using preset speaker `baya` unless `preset_speaker` is set to another discovered Silero speaker (`aidar`, `baya`, `kseniya`, `eugene`, or `xenia`); callers can discover Silero preset speakers with `ListSynthesisVoices`, request another positive output sample rate with `audio_format.sample_rate_hz`, and pass Silero-only SSML via `text_format=SYNTHESIS_TEXT_FORMAT_SSML` for `<break>`, `<prosody>`, `<p>`, and `<s>` controls.
 * The gRPC synthesis service also has **Pocket TTS**. It has one female narrator for `en`, `fr`, `es`, and `ru`, and it needs no reference sample. A request must select it with `SYNTHESIS_ENGINE_POCKET_TTS`:
 
   ```python
@@ -466,7 +467,7 @@ FWD runs `make ci` during `make deploy`. For other work, use `make test` and sel
 
 This project is proprietary software. All rights reserved by Marco Polo Research Lab.
 
-Qwen3-TTS, Whisper, and Silero licenses apply to their respective models. Review Silero model licensing before commercial use.
+Qwen3-TTS, Whisper, pyannote, and Silero licenses apply to their respective models. Review Silero model licensing before commercial use.
 The Pocket TTS models and narrator have their own [credits and licenses](dictator/synthesis/pocket/NOTICE.md).
 
 See the [LICENSE](./LICENSE) file for details.

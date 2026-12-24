@@ -12,8 +12,8 @@ import shutil
 from huggingface_hub import snapshot_download as hf_snapshot_download
 
 DEFAULT_QWEN3_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
-DEFAULT_SILERO_RU_MODEL_URL = "https://models.silero.ai/models/tts/ru/v5_5_ru.pt"
-DEFAULT_SILERO_RU_MODEL_SHA256 = "50081637b602126ee06cb3bc8a744d25651d2da149ee8864b9a379bfdd934437"
+DEFAULT_SILERO_RU_MODEL_URL = "https://models.silero.ai/models/tts/ru/v5_6_ru.pt"
+DEFAULT_SILERO_RU_MODEL_SHA256 = "04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e"
 
 POCKET_TTS_CATALOG = Path(__file__).resolve().parents[1] / "dictator" / "synthesis" / "pocket" / "catalog.json"
 
@@ -65,6 +65,7 @@ def prefetch_pocket_tts(catalog_path: Path, destination: Path) -> None:
         _replace_dir(directory)
         for name, pinned in files.items():
             path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             if "url" in pinned:
                 torch.hub.download_url_to_file(pinned["url"], str(path))
             else:
@@ -89,7 +90,7 @@ def main() -> int:
     prefetch_silero_ru(
         args.silero_ru_model_url,
         args.silero_ru_model_sha256,
-        output_root / "silero" / "v5_5_ru.pt",
+        output_root / "silero" / "v5_6_ru.pt",
     )
     prefetch_pocket_tts(POCKET_TTS_CATALOG, output_root / "pocket_tts")
     return 0

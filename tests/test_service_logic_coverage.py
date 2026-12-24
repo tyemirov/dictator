@@ -55,6 +55,19 @@ class FakeAlignmentService:
 
 
 class ServiceLogicCoverageTests(unittest.TestCase):
+    def test_a_default_silero_chunk_fits_the_slowest_voice(self):
+        from dictator.synthesis.config import SynthesisConfig
+        from dictator.synthesis.service import SileroRuSynthesisSession
+
+        # Silero fails above 62.5 seconds. The slowest voice speaks 11 characters per second.
+        longest_chunk = 62.5 * 11
+        session = SileroRuSynthesisSession(
+            None, speaker="baya", sample_rate=24_000, text_char_budget=SynthesisConfig().silero_ru_text_char_budget
+        )
+        chunks = session.build_chunks("Снесла курочка яичко, не простое, а золотое. " * 60)
+        self.assertGreater(len(chunks), 1)
+        self.assertLessEqual(max(len(chunk.text) for chunk in chunks), longest_chunk)
+
     def test_subtitle_helper_branches(self):
         with self.assertRaisesRegex(ProcessingError, "include text"):
             subtitle_coerce_word_bounds(" ", 0.0, 1.0)
@@ -303,10 +316,10 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 return fake_silero_model
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            model_path = Path(tmpdir) / "v5_5_ru.pt"
+            model_path = Path(tmpdir) / "v5_6_ru.pt"
             model_path.write_bytes(b"model")
             model_digest = "9372c470eeadd5ecd9c3c74c2b3cb633f8e2f2fad799250a0f70d652b6b825e4"
-            downloaded_path = Path(tmpdir) / "downloaded" / "v5_5_ru.pt"
+            downloaded_path = Path(tmpdir) / "downloaded" / "v5_6_ru.pt"
             fake_silero_torch = types.SimpleNamespace(
                 cuda=types.SimpleNamespace(is_available=lambda: True),
                 device=lambda name: name,
@@ -423,14 +436,14 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                         model_path=str(model_path),
                         model_sha256="0" * 64,
                     )._ensure_model_path(fake_silero_torch)
-                bad_download_path = Path(tmpdir) / "bad-download" / "v5_5_ru.pt"
+                bad_download_path = Path(tmpdir) / "bad-download" / "v5_6_ru.pt"
                 with self.assertRaisesRegex(DependencyError, "model digest mismatch"):
                     backend_module.SileroRuTTSBackend(
                         model_path=str(bad_download_path),
                         model_sha256="0" * 64,
                     )._ensure_model_path(fake_silero_torch)
                 self.assertFalse(bad_download_path.exists())
-                unchecked_path = Path(tmpdir) / "unchecked" / "v5_5_ru.pt"
+                unchecked_path = Path(tmpdir) / "unchecked" / "v5_6_ru.pt"
                 unchecked_path.parent.mkdir(parents=True, exist_ok=True)
                 unchecked_path.write_bytes(b"unchecked")
                 unchecked_backend = backend_module.SileroRuTTSBackend(
@@ -443,9 +456,9 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                         model_path="",
                         model_sha256=model_digest,
                     )
-                    self.assertEqual(cached_download._ensure_model_path(fake_silero_torch).name, "v5_5_ru.pt")
-                    self.assertEqual(cached_download._ensure_model_path(fake_silero_torch).name, "v5_5_ru.pt")
-                    self.assertEqual(cached_download._model_cache_path().name, "v5_5_ru.pt")
+                    self.assertEqual(cached_download._ensure_model_path(fake_silero_torch).name, "v5_6_ru.pt")
+                    self.assertEqual(cached_download._ensure_model_path(fake_silero_torch).name, "v5_6_ru.pt")
+                    self.assertEqual(cached_download._model_cache_path().name, "v5_6_ru.pt")
                 repair_home = Path(tmpdir) / "repair-home"
                 with patch.object(Path, "home", return_value=repair_home):
                     repaired_cache = backend_module.SileroRuTTSBackend(
@@ -593,8 +606,8 @@ class ServiceLogicCoverageTests(unittest.TestCase):
             qwen3_model_id="default-model",
             qwen3_dtype="float16",
             qwen3_text_token_budget=128,
-            silero_ru_model_path="/models/silero/v5_5_ru.pt",
-            silero_ru_model_url="https://example.invalid/v5_5_ru.pt",
+            silero_ru_model_path="/models/silero/v5_6_ru.pt",
+            silero_ru_model_url="https://example.invalid/v5_6_ru.pt",
             silero_ru_model_sha256="abc123",
             silero_ru_default_speaker="xenia",
             silero_ru_sample_rate=48000,
@@ -616,8 +629,8 @@ class ServiceLogicCoverageTests(unittest.TestCase):
             text_token_budget=128,
         )
         silero_ctor.assert_called_once_with(
-            model_path="/models/silero/v5_5_ru.pt",
-            model_url="https://example.invalid/v5_5_ru.pt",
+            model_path="/models/silero/v5_6_ru.pt",
+            model_url="https://example.invalid/v5_6_ru.pt",
             model_sha256="abc123",
             default_speaker="xenia",
             sample_rate=48000,
@@ -815,6 +828,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
         class FakeResult:
             def __init__(self, tracks):
                 self._tracks = tracks
+                self.speaker_diarization = self
             def itertracks(self, yield_label=True):
                 return iter(self._tracks)
 
@@ -886,7 +900,8 @@ class ServiceLogicCoverageTests(unittest.TestCase):
         self.assertIs(loaded, fake_pipeline)
         from_pretrained.assert_called_once_with(
             extraction_module.DIARIZATION_MODEL,
-            use_auth_token="hf-token",
+            revision=extraction_module.DIARIZATION_MODEL_REVISION,
+            token="hf-token",
         )
         fake_pipeline.to.assert_called_once_with("device:cpu")
 
