@@ -113,7 +113,7 @@ class PocketWorkerTests(unittest.TestCase):
     def test_the_narrator_loads_local_files_and_speaks_the_exact_text(self):
         import torch
 
-        for language, seed in (("en", 626), ("ru", 611)):
+        for language, seed, decode_steps in (("en", 626, 1), ("ru", 1, 8)):
             with self.subTest(language=language), tempfile.TemporaryDirectory() as temporary:
                 root = Path(temporary)
                 (root / "config").mkdir()
@@ -124,9 +124,10 @@ class PocketWorkerTests(unittest.TestCase):
                 (root / "config" / "english.yaml").write_text(config)
                 (root / "config.yaml").write_text(config)
                 (root / "voice.bin").write_bytes((VOICES / f"{language}.bin").read_bytes())
-                loaded, moved = [], []
+                loaded, steps, moved = [], [], []
 
-                def load_model(config):
+                def load_model(config, sampler_decode_steps):
+                    steps.append(sampler_decode_steps)
                     loaded.append(Path(config).read_text(encoding="utf-8"))
                     return model
 
@@ -147,6 +148,7 @@ class PocketWorkerTests(unittest.TestCase):
                 threads.assert_called_once_with(1)
                 model.to.assert_called_once_with("cuda:0")
                 self.assertEqual(set(moved), {"cuda:0"})
+                self.assertEqual(steps, [decode_steps])
                 self.assertNotIn("hf://", loaded[0])
                 self.assertIn(str(root / "model.safetensors"), loaded[0])
                 text = "огоньков и лес… видела она" if language == "ru" else "“Who's there?” she asked now."
@@ -155,7 +157,7 @@ class PocketWorkerTests(unittest.TestCase):
                     first = narrator.speak(text, seed)
                 self.assertEqual(len(copied), 1)
                 np.testing.assert_array_equal(first, narrator.speak(text, seed))
-                # The F041 takes start after one more latent of noise than the package draws.
+                # The selected takes start after one more latent of noise than the package draws.
                 torch.manual_seed(seed)
                 torch.randn(32)
                 np.testing.assert_array_equal(first, torch.cat((torch.rand(3), torch.rand(2))).numpy())
@@ -312,7 +314,7 @@ class PocketBackendTests(unittest.TestCase):
         for language in ("en", "ru", "en"):
             pool.speak(language, "One.")
         self.assertEqual([item.language for item in pool.workers], ["en", "ru"])
-        self.assertEqual(pool.workers[1].spoken, [("One.", 611)])
+        self.assertEqual(pool.workers[1].spoken, [("One.", 1)])
         pool.speak("fr", "Un.")
         self.assertEqual(sorted(item.closed for item in pool.workers), [False, False, True])
         pool.workers[2].error = ProcessingError("code", "failed")
