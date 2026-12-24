@@ -395,7 +395,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
      - For English and French, use seed `626`, commas, and `…` at phrase boundaries.
      - Keep `…` in the speech input. The `NFKC` operation in `clean()` changes this character to three periods.
      - For Spanish, use seed `626`, commas, and three periods `...`. Start each dialogue question in a new chunk.
-     - For Russian, use seed `611`, the local stress dictionary, and the F041 context rules.
+     - For Russian, use seed `1`, eight decode steps, the local stress dictionary, and the F041 context rules.
      - Keep acute accents and `ё` from the input. Keep the initial word sequence in all four languages.
      - Keep the playback speed at `1×`. Do not add the Dictator pause of 0.18 seconds between Pocket TTS chunks.
      - Start each chunk at the same point in the random sequence as the F041 engine. The seeds alone do not give the F041 recording.
@@ -466,6 +466,14 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Cancellation, a deadline, damaged files, missing files, and a stopped model process gave the specified results on the GPU.
   - The long texts from the GPU had no new word errors. In 22 of 486 chunks, the audio was different from the macOS audio.
   - A second independent review found three problems in the GPU change. All of them are corrected.
+
+  Status (2026-12-23):
+  - The user heard a grainy sound in a new Russian Story. The deployed service still gave the approved Russian recording.
+  - The user listened to a Russian sample with seed `1` and eight decode steps, and selected it. It replaces seed `611` and one step.
+  - The other languages keep seed `626` and one decode step.
+  - Thus, the Russian recording of The Blue Door is no longer the same as the F041 recording.
+  - A speech recognizer found no lost or repeated phrases in 145 Russian chunks with the new values.
+  - On a Mac CPU, the new values took 1.4 to 1.6 times as long for the two longer texts. The GPU time is not measured.
 
   Remaining work:
   - Measure Pocket TTS on the GPU while the other Dictator models are in use.

@@ -13,7 +13,9 @@ import regex
 
 from dictator.synthesis.models import SynthesisChunk
 
-SEEDS = {"en": 626, "fr": 626, "es": 626, "ru": 611}
+# The take of each language was selected by ear. More decode steps give a smoother voice and take more time.
+SEEDS = {"en": 626, "fr": 626, "es": 626, "ru": 1}
+DECODE_STEPS = {"en": 1, "fr": 1, "es": 1, "ru": 8}
 CHUNK_CHARS = 145
 SENTENCE_BREAK_CHARS = 46
 LONGEST_WORD_CHARS = 120

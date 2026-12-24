@@ -8,6 +8,7 @@
 
 ### Improvements ⚙️
 - Adopted the permanent versionless selected manifest and preserved the current Dictator resource topology.
+- Changed the Russian Pocket TTS take and used eight decode steps for a smoother voice.
 - Preserved plain-text synthesis behavior while allowing Silero to auto-detect a `<speak>` root when `text_format` is unspecified.
 - Moved the deployment manifest to the FWD `resources`, `artifacts`, and `targets` catalogs. `make deploy` runs release, publication, and deployment through the installed `fwd` command.
 - Removed the release tag workflow and its reusable test job. FWD selects and creates release tags and runs `make ci`.

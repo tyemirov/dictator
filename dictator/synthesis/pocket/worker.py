@@ -13,7 +13,7 @@ import signal
 import struct
 import threading
 
-from .text import RussianStress
+from .text import DECODE_STEPS, RussianStress
 
 PACKAGE_CONFIGS = {"en": "english", "fr": "french", "es": "spanish"}
 READY = "ready"
@@ -107,7 +107,9 @@ class Narrator:
         config["weights_path"] = str(directory / "model.safetensors")
         config.pop("weights_path_without_voice_cloning", None)
         config["flow_lm"]["lookup_table"]["tokenizer_path"] = str(directory / tokenizer)
-        self._model = _load_model(pocket_tts, yaml.safe_dump(config, allow_unicode=True))
+        self._model = _load_model(
+            pocket_tts, yaml.safe_dump(config, allow_unicode=True), DECODE_STEPS[language]
+        )
         self._model.to(device)
         voice = VoiceFile(language, directory / "voice.bin")
         self._state = voice.model_state(device)
@@ -119,7 +121,7 @@ class Narrator:
 
         if self._stress is not None:
             text = self._stress.mark(text)
-        # The F041 seeds were selected by ear. Those takes start after two latents of
+        # The seeds were selected by ear. Those takes start after two latents of
         # noise, and the package draws one for the text, so draw the other one here.
         torch.manual_seed(seed)
         torch.randn(self._model.flow_lm.ldim)
@@ -133,20 +135,20 @@ class Narrator:
         return torch.cat(list(frames)).cpu().numpy()
 
 
-def _load_model(pocket_tts, config: str):
+def _load_model(pocket_tts, config: str, decode_steps: int):
     import tempfile
 
     with tempfile.TemporaryDirectory(prefix="dictator_pocket_tts_") as directory:
         path = Path(directory) / "config.yaml"
         path.write_text(config, encoding="utf-8")
-        return pocket_tts.TTSModel.load_model(config=path)
+        return pocket_tts.TTSModel.load_model(config=path, sampler_decode_steps=decode_steps)
 
 
 def draw_noise_on_the_cpu() -> None:
     """Make the noise of this process independent of the device of the model.
 
     `pocket_tts` draws noise on the device of the model. The generator of a GPU gives
-    other values for the same seed, and the F041 seeds were selected with the CPU values.
+    other values for the same seed, and the seeds were selected with the CPU values.
     """
     import torch
 
