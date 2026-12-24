@@ -17,9 +17,11 @@ def _is_stub(name):
 def _load_real_packages():
     """Import the packages that other test modules replace with stubs for the whole process."""
     names = ("ffmpeg", "soundfile", "torch")
-    stubs = {name: sys.modules.pop(name) for name in names if _is_stub(name)}
+    # `ruaccent` imports `transformers`, which examines the installed `librosa`.
+    stubs = {name: sys.modules.pop(name) for name in (*names, "librosa") if _is_stub(name)}
     import ffmpeg  # noqa: F401
     import pocket_tts  # noqa: F401
+    import ruaccent  # noqa: F401
     import soundfile  # noqa: F401
     import torch  # noqa: F401
 

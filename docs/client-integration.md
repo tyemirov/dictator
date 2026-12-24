@@ -443,7 +443,7 @@ It needs no reference sample and no external speech service.
 - Separate paragraphs with a blank line. A chunk never crosses a paragraph boundary.
 - The service adds no pause between chunks. The timeline contains the original words.
 - `max_duration_seconds` keeps complete chunks and omits the first chunk that does not fit.
-- In Russian text, write numbers and Latin names in Russian words. The Russian model does not support digits or Latin letters. Acute accents and `ё` in the text set the pronunciation.
+- In Russian text, write numbers and Latin names in Russian words. The Russian model does not support digits or Latin letters. The service selects the stress of each word from a dictionary and the sentence. Acute accents and `ё` in the text replace that selection. The service does not change `е` to `ё`.
 
 List the voices, then synthesize with each language:
 

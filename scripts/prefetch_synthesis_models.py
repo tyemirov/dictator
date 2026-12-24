@@ -65,6 +65,7 @@ def prefetch_pocket_tts(catalog_path: Path, destination: Path) -> None:
         _replace_dir(directory)
         for name, pinned in files.items():
             path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             if "url" in pinned:
                 torch.hub.download_url_to_file(pinned["url"], str(path))
             else:

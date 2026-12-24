@@ -395,7 +395,8 @@ Format: `- [ ] [B042] (P1) {I007} Title`
      - For English and French, use seed `626`, commas, and `…` at phrase boundaries.
      - Keep `…` in the speech input. The `NFKC` operation in `clean()` changes this character to three periods.
      - For Spanish, use seed `626`, commas, and three periods `...`. Start each dialogue question in a new chunk.
-     - For Russian, use seed `1`, eight decode steps, the local stress dictionary, and the F041 context rules.
+     - For Russian, use seed `1`, eight decode steps, the local stress dictionary, and RuAccent.
+     - For Russian, split a sentence that is too long for one chunk after its last clause.
      - Keep acute accents and `ё` from the input. Keep the initial word sequence in all four languages.
      - Keep the playback speed at `1×`. Do not add the Dictator pause of 0.18 seconds between Pocket TTS chunks.
      - Start each chunk at the same point in the random sequence as the F041 engine. The seeds alone do not give the F041 recording.
@@ -474,6 +475,19 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Thus, the Russian recording of The Blue Door is no longer the same as the F041 recording.
   - A speech recognizer found no lost or repeated phrases in 145 Russian chunks with the new values.
   - On a Mac CPU, the new values took 1.4 to 1.6 times as long for the two longer texts. The GPU time is not measured.
+
+  Status (2026-12-24):
+  - The user reported too many incorrect stresses in Russian narration, and approved the use of RuAccent.
+  - The dictionary marks each word that has one possible stress. RuAccent marks homographs and unknown words from the sentence.
+  - RuAccent replaces the F041 context rules. The stress before `-то`, `-либо`, and `-нибудь` has its own rule.
+  - The comparison used 43 texts with stress that Kamu reviewed. They contain 13,079 words of two or more syllables without `ё`.
+  - Words without a stress mark decreased from 12.85% to 0.17%. Words with a different stress increased from 0.66% to 1.36%.
+  - The reviewed texts came from RuAccent. Thus, some of the differences are errors in those texts, such as `по́няла`.
+  - The small RuAccent dictionary gave the same result as the full dictionary, which uses approximately 1.3 GB more memory.
+  - RuAccent can change `небо` to `нёбо`. Thus, the service uses only its stress and keeps the letters of the author.
+  - The service gave no errors for 6,600 chunks with random characters. One chunk took 15 to 19 ms on a Mac CPU.
+  - A Russian model process used 1.8 GB of system memory on the Mac.
+  - Some stresses stay incorrect. One example is `полша́га` in place of `полшага́`. An acute accent in the input corrects them.
 
   Remaining work:
   - Measure Pocket TTS on the GPU while the other Dictator models are in use.
