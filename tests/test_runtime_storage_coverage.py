@@ -292,7 +292,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
         )
         self.assertEqual(config.qwen3_text_token_budget, 256)
         self.assertEqual(config.qwen3_dtype, "float16")
-        self.assertEqual(config.silero_ru_model_path, "/models/silero/v5_5_ru.pt")
+        self.assertEqual(config.silero_ru_model_path, "/models/silero/v5_6_ru.pt")
         self.assertEqual(config.silero_ru_model_sha256, "abc123")
         self.assertEqual(config.silero_ru_default_speaker, "xenia")
         self.assertEqual(config.silero_ru_sample_rate, 24000)
@@ -301,11 +301,11 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
         explicit_path_config = SynthesisConfig.from_env(
             {
                 "DICTATOR_MODEL_ROOT": "/models",
-                "DICTATOR_SILERO_RU_MODEL_PATH": "/custom/v5_5_ru.pt",
+                "DICTATOR_SILERO_RU_MODEL_PATH": "/custom/v5_6_ru.pt",
                 "DICTATOR_SILERO_RU_MODEL_URL": "https://example.invalid/model.pt",
             }
         )
-        self.assertEqual(explicit_path_config.silero_ru_model_path, "/custom/v5_5_ru.pt")
+        self.assertEqual(explicit_path_config.silero_ru_model_path, "/custom/v5_6_ru.pt")
         self.assertEqual(explicit_path_config.silero_ru_model_url, "https://example.invalid/model.pt")
 
         with self.assertRaisesRegex(ValueError, "positive integer"):

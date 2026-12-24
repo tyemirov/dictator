@@ -340,6 +340,7 @@ Rules:
 - Qwen3 voice cloning requires `speaker_artifact_id` and `speaker_transcript_text`
 - Silero Russian TTS uses preset speakers returned by `list_synthesis_voices(...)`, defaults to `baya`, and currently accepts `aidar`, `baya`, `kseniya`, `eugene`, or `xenia`
 - Silero Russian TTS accepts SSML text with `<speak>`, `<break>`, `<prosody>`, `<p>`, and `<s>`; SSML can be requested explicitly with `text_format=SYNTHESIS_TEXT_FORMAT_SSML`, and omitted text format auto-detects a `<speak>` root for Silero only
+- The spoken text of one Silero SSML request can have a maximum of 600 characters. Longer plain text is divided automatically.
 - Pocket TTS is used only when `synthesis_engine` is `SYNTHESIS_ENGINE_POCKET_TTS`. See [Pocket TTS](#pocket-tts).
 - set exactly one of `text` or `text_artifact_id`
 - after a client cancels, or the deadline of a direct request passes, synthesis stops before the next chunk. The service removes the incomplete output.

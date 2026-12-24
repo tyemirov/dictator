@@ -781,7 +781,7 @@ class PocketPrefetchTests(unittest.TestCase):
         self.addCleanup(download.stop)
 
     def test_the_command_installs_every_engine(self):
-        silero = self.root / "out" / "silero" / "v5_5_ru.pt"
+        silero = self.root / "out" / "silero" / "v5_6_ru.pt"
         silero.parent.mkdir(parents=True)
         silero.write_bytes(b"old")
         (self.root / "out" / "qwen3").mkdir()
