@@ -22,6 +22,7 @@
 - Removed the release tag workflow and its reusable test job. FWD selects and creates release tags and runs `make ci`.
 
 ### Bug Fixes 🐛
+- Increased the GPU memory requirement of Higgs TTS 3 from 13881 MiB to 14545 MiB. After long requests with different reference recordings, Higgs used more memory than its requirement.
 - Added 0.5 seconds of silence to the end of the Higgs TTS 3 reference recording. After a recording with a short silence at its end, Higgs lost the first word of some chunks.
 - Stopped synthesis with each engine after a cancellation, or after the deadline of a direct request. The service removes the incomplete output.
 - Decreased the Silero chunk limit from 900 to 600 characters. Silero failed when a chunk gave more than 62.5 seconds of speech. The limit also applies to the spoken text of one SSML request.

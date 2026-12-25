@@ -242,6 +242,17 @@ class CoordinatorTests(unittest.TestCase):
         load(self.coordinator, LARGE)
         self.assertEqual(attempts, ["higgs"])
 
+    def test_higgs_gets_the_memory_that_repeated_long_requests_use(self):
+        """Higgs used 14545 MiB on the production GPU after long requests with different reference clips (B005)."""
+        higgs_peak_mib, reserve_mib = 14_545, 512
+        coordinator = GpuMemoryCoordinator(GpuMemoryConfig(), read_memory=self.gpu.read)
+        workers = FakePool(self.gpu, POCKET_TTS)
+        coordinator.add_pool(workers)
+        workers.add("idle", 1.0)
+        self.gpu.free_mib = higgs_peak_mib + reserve_mib - 1
+        load(coordinator, HIGGS_TTS3)
+        self.assertEqual(workers.stopped, ["idle"])
+
     def test_a_model_without_a_requirement_gives_a_typed_error(self):
         with self.assertRaises(DependencyError) as error:
             load(self.coordinator, "whisper/tiny")
