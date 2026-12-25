@@ -438,7 +438,7 @@ print(result.audio_artifact_id)
 Higgs TTS 3 speaks a text with the voice of a reference recording. Set `synthesis_engine` to `SYNTHESIS_ENGINE_HIGGS_TTS3`.
 
 - `speaker_artifact_id` names the uploaded reference recording. `speaker_transcript_text` contains its exact words.
-- The reference recording has a maximum duration of 30 seconds. Its transcript must contain only the words in this recording.
+- The reference recording has a maximum duration of 30 seconds. Its transcript must contain only the words in this recording. Dictator adds 0.5 seconds of silence to the end of the recording, because Higgs can lose the first word of a chunk without it.
 - `language_code` accepts the languages of the model card. An empty value means English.
 - The text and the transcript must be plain text. The service rejects SSML, `preset_speaker`, and control tokens such as `<|emotion:anger|>`.
 - The first request after a start of the model server takes 78 s to 95 s more. Use `submit_synthesize_job(...)` for these requests.

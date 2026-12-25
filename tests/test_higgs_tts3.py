@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+import tracemalloc
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -173,6 +174,10 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(reference.startswith(prefix))
         with wave.open(io.BytesIO(base64.b64decode(reference[len(prefix) :]))) as recording:
             self.assertEqual((recording.getframerate(), recording.getnchannels()), (24_000, 1))
+            samples = np.frombuffer(recording.readframes(recording.getnframes()), dtype="<i2")
+        self.assertEqual(len(samples), 36_000)
+        self.assertGreater(np.abs(samples[23_000:24_000]).max(), 0)
+        self.assertFalse(samples[24_000:].any(), "the reference must end with 0.5 s of silence")
 
     def test_a_defect_gives_a_new_attempt_with_the_next_seed(self):
         session = self.backend().open_session(self.request())
@@ -206,6 +211,14 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "dictator.synthesis.higgs_tts3.reference_audio_invalid")
         self.assertEqual(self.servers, [])
 
+    def test_a_reference_without_audio_gives_an_input_error_before_the_start(self):
+        self.speaker.write_bytes(tone_wav(0.0))
+        with self.assertRaises(ValidationError) as error:
+            self.backend().open_session(self.request())
+        self.assertEqual(error.exception.code, "dictator.synthesis.higgs_tts3.reference_audio_invalid")
+        self.assertIn("contains no audio", str(error.exception))
+        self.assertEqual(self.servers, [])
+
     def test_a_long_reference_gives_an_input_error_before_the_start(self):
         self.speaker.write_bytes(tone_wav(30.5))
         with self.assertRaises(ValidationError) as error:
@@ -216,6 +229,15 @@ class SessionTests(unittest.TestCase):
         self.speaker.write_bytes(tone_wav(30.0))
         self.backend().open_session(self.request())
         self.assertEqual(len(self.servers), 1)
+
+    def test_a_long_reference_is_refused_before_its_samples_are_in_memory(self):
+        self.speaker.write_bytes(tone_wav(600.0))
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        with self.assertRaises(ValidationError):
+            self.backend().open_session(self.request())
+        _, peak_bytes = tracemalloc.get_traced_memory()
+        self.assertLess(peak_bytes, 5_000_000, "the samples of the reference use 28.8 MB")
 
     def test_simultaneous_requests_share_one_server_and_speak_one_chunk_at_a_time(self):
         self.start_hold = threading.Event()
