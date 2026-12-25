@@ -9,11 +9,10 @@ import math
 import numbers
 import os
 from pathlib import Path
-import threading
 from types import ModuleType
-from typing import Iterable, cast
+from typing import Callable, Iterable, cast
 
-from dictator.runtime.errors import DependencyError, ProcessingError, ValidationError
+from dictator.runtime.errors import CanceledError, DependencyError, ProcessingError, ValidationError
 from dictator.audio.usage import InputAudioUsage
 
 from .models import AlignedWord, AlignmentOutput, SUPPORTED_LANGUAGE_CODES
@@ -33,6 +32,9 @@ TORCH_HOME_ENV = "TORCH_HOME"
 TORCH_MIN_VERSION = (2, 6)
 TORCH_MIN_VERSION_TEXT = "2.6"
 TORCHAUDIO_ALIGNMENT_LANGUAGES = {"en", "fr", "de", "es", "it"}
+# The size of the default WhisperX 3.8 model of each language. The other languages have a Wav2Vec2 large model.
+BASE_MODEL_LANGUAGES = TORCHAUDIO_ALIGNMENT_LANGUAGES | {"vi"}
+BILLION_PARAMETER_MODEL_LANGUAGES = {"no", "nn"}
 CORRUPTED_TORCH_ARCHIVE_PATTERNS = (
     "PytorchStreamReader failed reading zip archive",
     "failed finding central directory",
@@ -40,9 +42,16 @@ CORRUPTED_TORCH_ARCHIVE_PATTERNS = (
 
 AlignmentModelKey = tuple[str, str]
 AlignmentModelPayload = tuple[object, dict[str, object]]
-_alignment_model_cache: dict[AlignmentModelKey, AlignmentModelPayload] = {}
-_alignment_model_load_locks: dict[AlignmentModelKey, threading.Lock] = {}
-_alignment_model_registry_lock = threading.Lock()
+AlignmentWork = Callable[[AlignmentModelPayload], dict[str, object]]
+# Does the work with the model of a language on a device. It calls the loader if the model is not in memory.
+AlignmentModelRunner = Callable[[str, str, Callable[[], AlignmentModelPayload], AlignmentWork], dict[str, object]]
+
+
+def whisperx_model_name(language: str) -> str:
+    """Return the name of the alignment model of a language in the GPU memory table."""
+    if language in BASE_MODEL_LANGUAGES:
+        return "whisperx/base"
+    return "whisperx/1b" if language in BILLION_PARAMETER_MODEL_LANGUAGES else "whisperx/large"
 
 
 def parse_torch_version(version: str) -> tuple[int, int] | None:
@@ -136,12 +145,6 @@ def clear_torch_hub_checkpoints() -> int:
     return removed
 
 
-def clear_alignment_model_cache() -> None:
-    with _alignment_model_registry_lock:
-        _alignment_model_cache.clear()
-        _alignment_model_load_locks.clear()
-
-
 def normalize_alignment_model_key(language: str, device: str) -> AlignmentModelKey:
     normalized_language = language.strip().lower()
     normalized_device = device.strip().lower()
@@ -184,29 +187,11 @@ def load_alignment_model(
         raise ProcessingError(ALIGN_MODEL_CODE, f"align model load failed: {exc}") from exc
 
 
-def load_cached_alignment_model(
-    language: str,
-    device: str,
-    alignment_module: ModuleType,
-) -> AlignmentModelPayload:
-    key = normalize_alignment_model_key(language, device)
-    with _alignment_model_registry_lock:
-        cached_model = _alignment_model_cache.get(key)
-        if cached_model is not None:
-            return cached_model
-        load_lock = _alignment_model_load_locks.get(key)
-        if load_lock is None:
-            load_lock = threading.Lock()
-            _alignment_model_load_locks[key] = load_lock
-    with load_lock:
-        with _alignment_model_registry_lock:
-            cached_model = _alignment_model_cache.get(key)
-            if cached_model is not None:
-                return cached_model
-        loaded_model = load_alignment_model(key[0], key[1], alignment_module)
-        with _alignment_model_registry_lock:
-            _alignment_model_cache[key] = loaded_model
-        return loaded_model
+def run_with_new_alignment_model(
+    language: str, device: str, load: Callable[[], AlignmentModelPayload], work: AlignmentWork
+) -> dict[str, object]:
+    """Load the model for one request. A command that aligns one file needs no shared models."""
+    return work(load())
 
 
 def resolve_device(device: str = "auto") -> str:
@@ -215,11 +200,6 @@ def resolve_device(device: str = "auto") -> str:
         return normalized
     torch_module = load_torch_module()
     return "cuda" if torch_module.cuda.is_available() else "cpu"
-
-
-def preload_alignment_model(language: str, device: str = "auto") -> None:
-    alignment_module, _ = load_whisperx_alignment_modules()
-    load_cached_alignment_model(language, resolve_device(device), alignment_module)
 
 
 def coerce_timestamp(value: object) -> float | None:
@@ -419,7 +399,10 @@ def extract_aligned_words(
 
 
 class WhisperXAlignmentBackend:
-    """Reusable WhisperX aligner with per-language model caching."""
+    """WhisperX aligner. The runner gives it the model of each language."""
+
+    def __init__(self, run_with_model: AlignmentModelRunner = run_with_new_alignment_model) -> None:
+        self._run_with_model = run_with_model
 
     def align(
         self,
@@ -437,19 +420,17 @@ class WhisperXAlignmentBackend:
         segments = [{"start": 0.0, "end": audio_duration, "text": transcript_text}]
 
         try:
-            align_model, metadata = load_cached_alignment_model(
-                language,
-                resolved_device,
-                alignment_module,
+            model_language, model_device = normalize_alignment_model_key(language, resolved_device)
+            result = self._run_with_model(
+                model_language,
+                model_device,
+                lambda: load_alignment_model(model_language, model_device, alignment_module),
+                lambda model: alignment_module.align(
+                    segments, *model, audio, resolved_device, return_char_alignments=False
+                ),
             )
-            result = alignment_module.align(
-                segments,
-                align_model,
-                metadata,
-                audio,
-                resolved_device,
-                return_char_alignments=False,
-            )
+        except (CanceledError, DependencyError):
+            raise
         except Exception as exc:
             error_message = str(exc)
             error_code = ALIGNMENT_TIMESTAMP_CODE if "missing timestamps" in error_message else ALIGNMENT_CODE

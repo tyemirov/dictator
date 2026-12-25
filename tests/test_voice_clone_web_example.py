@@ -120,7 +120,7 @@ class VoiceCloneWebExampleTests(unittest.TestCase):
         self.assertIn("Read classic passages in your own cloned voice", html)
         self.assertIn("I grew up near a busy street", html)
         self.assertIn("the one I use when I am truly delighted", html)
-        self.assertIn("Qwen3-TTS is the only voice cloning engine in this demo", html)
+        self.assertIn("Higgs TTS 3 is the only voice cloning engine in this demo", html)
         self.assertIn('option value="alice"', html)
         self.assertIn('option value="woods"', html)
         self.assertNotIn("Dictator gRPC URL", html)
@@ -248,14 +248,14 @@ class VoiceCloneWebExampleTests(unittest.TestCase):
         self.assertEqual(upload_metadata, [("authorization", "Bearer secret")])
         synth_kwargs = fake_synthesis_client.synthesize_calls[0]
         self.assertEqual(synth_kwargs["speaker_artifact_id"], "source-artifact")
-        self.assertEqual(synth_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_QWEN3)
+        self.assertEqual(synth_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3)
         self.assertEqual(synth_kwargs["speaker_transcript_text"], app.VOICE_SAMPLE_TEXT)
         self.assertIn("Alice was beginning to get very tired", synth_kwargs["text"])
         self.assertEqual(result.content, b"hello world")
         self.assertEqual(result.filename, "alice-in-your-voice.wav")
         self.assertTrue(fake_channel.closed)
 
-    def test_synthesize_selected_reading_uses_qwen3_sample_transcript(self):
+    def test_synthesize_selected_reading_uses_higgs_sample_transcript(self):
         fake_channel = FakeChannel()
         fake_artifacts = FakeArtifactStub(fake_channel)
         fake_synthesis_client = FakeSynthesisClient(fake_channel)
@@ -282,7 +282,7 @@ class VoiceCloneWebExampleTests(unittest.TestCase):
 
         normalise.assert_called_once_with(b"sample-bytes", "voice.webm", "audio/webm")
         synth_kwargs = fake_synthesis_client.synthesize_calls[0]
-        self.assertEqual(synth_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_QWEN3)
+        self.assertEqual(synth_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3)
         self.assertEqual(synth_kwargs["speaker_transcript_text"], app.VOICE_SAMPLE_TEXT)
 
     def test_synthesize_selected_reading_requires_audio(self):
@@ -328,7 +328,7 @@ class VoiceCloneWebExampleTests(unittest.TestCase):
         self.assertEqual(submitted.state, "SYNTHESIS_JOB_STATE_QUEUED")
         submit_kwargs = fake_synthesis_client.submit_calls[0]
         self.assertEqual(submit_kwargs["speaker_artifact_id"], "source-artifact")
-        self.assertEqual(submit_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_QWEN3)
+        self.assertEqual(submit_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3)
         self.assertEqual(submit_kwargs["speaker_transcript_text"], app.VOICE_SAMPLE_TEXT)
         self.assertIn("Whose woods these are I think I know.", submit_kwargs["text"])
         self.assertEqual(status.job_id, "deadbeef")

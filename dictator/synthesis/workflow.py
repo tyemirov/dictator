@@ -10,6 +10,8 @@ from pathlib import Path
 from dictator.runtime import CanceledError, ValidationError
 from dictator.storage import ArtifactAudioMetadata, ArtifactRecord, LocalArtifactStore
 
+from .higgs import LANGUAGES as HIGGS_TTS3_LANGUAGES
+from .higgs.text import has_control_token
 from .models import (
     DEFAULT_SYNTHESIS_AUDIO_FORMAT,
     SILERO_RU_SYNTHESIS_AUDIO_FORMAT,
@@ -86,6 +88,72 @@ def _pocket_tts_ssml_error() -> ValidationError:
     return ValidationError("dictator.synthesis.pocket_tts.ssml_unsupported", "pocket_tts accepts plain text only")
 
 
+def resolve_higgs_tts3_language(language_code: str) -> str:
+    """Return the base language of a Higgs TTS 3 request. English is the default."""
+    language = base_language_code(language_code) or "en"
+    if language not in HIGGS_TTS3_LANGUAGES:
+        raise ValidationError(
+            "dictator.synthesis.higgs_tts3.language_unsupported",
+            f"higgs_tts3 synthesis does not support language_code={language_code!r}",
+        )
+    return language
+
+
+def check_higgs_tts3_transcript(speaker_transcript_text: str | None) -> None:
+    if not (speaker_transcript_text or "").strip():
+        raise ValidationError(
+            "dictator.synthesis.higgs_tts3.reference_text_required",
+            "speaker_transcript_text is required for higgs_tts3 synthesis",
+        )
+    _refuse_control_token("speaker_transcript_text", speaker_transcript_text)
+
+
+def check_higgs_tts3_text(text: str) -> None:
+    if looks_like_ssml(text):
+        raise _higgs_tts3_ssml_error()
+    _refuse_control_token("text", text)
+    _require_speech(text)
+
+
+def _check_higgs_tts3_options(
+    *,
+    speaker_artifact_id: str,
+    speaker_transcript_text: str | None,
+    preset_speaker: str | None,
+    text_format: SynthesisTextFormat,
+) -> None:
+    if not speaker_artifact_id:
+        raise ValidationError(
+            "dictator.grpc.voice.speaker_artifact_required",
+            "speaker_artifact_id is required for higgs_tts3 synthesis",
+        )
+    check_higgs_tts3_transcript(speaker_transcript_text)
+    if preset_speaker:
+        raise ValidationError(
+            "dictator.synthesis.higgs_tts3.speaker_unsupported",
+            "higgs_tts3 uses the voice of speaker_artifact_id and does not accept preset_speaker",
+        )
+    if text_format == SynthesisTextFormat.SSML:
+        raise _higgs_tts3_ssml_error()
+
+
+def _higgs_tts3_ssml_error() -> ValidationError:
+    return ValidationError("dictator.synthesis.higgs_tts3.ssml_unsupported", "higgs_tts3 accepts plain text only")
+
+
+def _refuse_control_token(field: str, text: str) -> None:
+    if has_control_token(text):
+        raise ValidationError(
+            "dictator.synthesis.higgs_tts3.control_token_unsupported",
+            f"higgs_tts3 does not accept control tokens (`<|`) in {field}",
+        )
+
+
+def _require_speech(text: str) -> None:
+    if not has_speech(text):
+        raise ValidationError("dictator.grpc.voice.missing_text", "the text contains no letters or digits")
+
+
 def prepare_synthesis_request(
     artifact_store: LocalArtifactStore,
     *,
@@ -107,12 +175,14 @@ def prepare_synthesis_request(
             "max_duration_seconds must be zero or a positive number",
         )
     speaker = None
-    if engine == SynthesisEngine.QWEN3:
-        if not speaker_artifact_id:
-            raise ValidationError(
-                "dictator.grpc.voice.speaker_artifact_required",
-                "speaker_artifact_id is required for qwen3 synthesis",
-            )
+    if engine == SynthesisEngine.HIGGS_TTS3:
+        language_code = resolve_higgs_tts3_language(language_code)
+        _check_higgs_tts3_options(
+            speaker_artifact_id=speaker_artifact_id,
+            speaker_transcript_text=speaker_transcript_text,
+            preset_speaker=preset_speaker,
+            text_format=text_format,
+        )
         speaker = artifact_store.get_artifact(speaker_artifact_id)
     if engine == SynthesisEngine.POCKET_TTS:
         language_code = _resolve_pocket_tts_language(
@@ -131,21 +201,19 @@ def prepare_synthesis_request(
             "dictator.grpc.voice.missing_text",
             "text or text_artifact_id is required",
         )
+    if engine == SynthesisEngine.HIGGS_TTS3:
+        check_higgs_tts3_text(resolved_text)
     if engine == SynthesisEngine.POCKET_TTS:
         if looks_like_ssml(resolved_text):
             raise _pocket_tts_ssml_error()
-        if not has_speech(resolved_text):
-            raise ValidationError(
-                "dictator.grpc.voice.missing_text",
-                "the text contains no letters or digits",
-            )
+        _require_speech(resolved_text)
     return PreparedSynthesisRequest(
         speaker_record=speaker,
         synthesis_request=SynthesisRequest(
             engine=engine,
             speaker_wav=speaker.path if speaker is not None else None,
             text=resolved_text,
-            language_code=language_code or ("ru" if engine == SynthesisEngine.SILERO_RU else "en"),
+            language_code=language_code or "ru",
             cap_seconds=max_duration_seconds or None,
             speaker_artifact_id=speaker_artifact_id or None,
             speaker_transcript_text=speaker_transcript_text,
@@ -197,8 +265,8 @@ def execute_synthesis_request(
                 audio_reservation.path,
                 prepared.synthesis_request.cap_seconds,
                 target_sample_rate=prepared.audio_format.sample_rate_hz,
-                # The narrator of Pocket TTS has an even volume. Leveling makes its speech swell and fade.
-                level_volume=prepared.synthesis_request.engine != SynthesisEngine.POCKET_TTS,
+                # Higgs TTS 3 and Pocket TTS speak with an even volume. Leveling makes their speech swell, fade, and sound grainy.
+                level_volume=prepared.synthesis_request.engine == SynthesisEngine.SILERO_RU,
             )
             if should_stop():
                 raise CanceledError("dictator.synthesis.canceled", "speech synthesis was canceled")

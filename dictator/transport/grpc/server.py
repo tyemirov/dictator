@@ -52,7 +52,7 @@ def build_server(
         ),
     )
     if service_context is None:
-        execution_runtime = SpeechExecutionRuntime()
+        execution_runtime = SpeechExecutionRuntime(gpu_memory_config=config.gpu_memory)
         artifact_store = LocalArtifactStore(config.artifact_root)
         service_context = ServiceContext(
             artifact_store=artifact_store,

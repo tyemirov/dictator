@@ -32,7 +32,7 @@ from dictator.synthesis.text import looks_like_ssml
 from dictator.synthesis.workflow import execute_synthesis_request, prepare_synthesis_request
 from scripts import prefetch_synthesis_models as prefetch
 
-from pocket_tts_fakes import PASSAGES, FakePocketBackend, FakeWorker, use_real_packages
+from pocket_tts_fakes import PASSAGES, FakePocketBackend, FakeWorker, coordinator_without_gpu, use_real_packages
 
 VOICES = Path(backend.__file__).with_name("voices")
 
@@ -393,7 +393,7 @@ class PocketWorkerTests(unittest.TestCase):
 class PocketBackendTests(unittest.TestCase):
     def test_missing_and_damaged_files_name_the_language_and_the_cause(self):
         with tempfile.TemporaryDirectory() as directory:
-            pool = backend.PocketTTSBackend(model_root=directory, max_workers=1)
+            pool = backend.PocketTTSBackend(model_root=directory, max_workers=1, gpu_memory=coordinator_without_gpu())
             for _ in range(2):
                 with self.assertRaisesRegex(DependencyError, "'fr' is missing: .*model.safetensors"):
                     pool.speak("fr", "Bonjour.")
@@ -403,7 +403,7 @@ class PocketBackendTests(unittest.TestCase):
             with self.assertRaisesRegex(DependencyError, "'fr' is damaged: .*model.safetensors"):
                 pool.speak("fr", "Bonjour.")
         with self.assertRaisesRegex(DependencyError, "DICTATOR_MODEL_ROOT is not set"):
-            backend.PocketTTSBackend(model_root="", max_workers=1).speak("en", "Hello.")
+            backend.PocketTTSBackend(model_root="", max_workers=1, gpu_memory=coordinator_without_gpu()).speak("en", "Hello.")
 
     def test_verified_files_start_one_model_process(self):
         with (
@@ -411,7 +411,7 @@ class PocketBackendTests(unittest.TestCase):
             patch.object(backend, "PocketTTSWorker", side_effect=lambda language, *_: FakeWorker(language)) as start,
             self.assertLogs(level="INFO") as logs,
         ):
-            pool = backend.PocketTTSBackend(model_root="/models", max_workers=1)
+            pool = backend.PocketTTSBackend(model_root="/models", max_workers=1, gpu_memory=coordinator_without_gpu())
             pool.speak("en", "One.")
             pool.speak("en", "Two.")
         verify.assert_called_once_with("en", Path("/models/en"))
@@ -428,7 +428,7 @@ class PocketBackendTests(unittest.TestCase):
             return workers[-1]
 
         with patch.object(backend, "verify_files"), patch.object(backend, "PocketTTSWorker", side_effect=start):
-            pool = backend.PocketTTSBackend(model_root="/models", max_workers=4)
+            pool = backend.PocketTTSBackend(model_root="/models", max_workers=4, gpu_memory=coordinator_without_gpu())
             for language in ("en", "fr"):
                 pool.speak(language, "One.")
             with self.assertRaisesRegex(DependencyError, "OutOfMemoryError"):
@@ -784,15 +784,13 @@ class PocketPrefetchTests(unittest.TestCase):
         silero = self.root / "out" / "silero" / "v5_6_ru.pt"
         silero.parent.mkdir(parents=True)
         silero.write_bytes(b"old")
-        (self.root / "out" / "qwen3").mkdir()
+        (self.root / "out" / "pocket_tts" / "en").mkdir(parents=True)
         arguments = ["prefetch", "--output-root", str(self.root / "out"), "--silero-ru-model-sha256", ""]
         with (
             patch.object(sys, "argv", arguments),
-            patch.object(prefetch, "hf_snapshot_download") as qwen3,
             patch.object(prefetch, "POCKET_TTS_CATALOG", self.catalog),
         ):
             self.assertEqual(prefetch.main(), 0)
-        qwen3.assert_called_once()
         self.assertEqual(silero.read_bytes(), b"voice")
         installed = self.root / "out" / "pocket_tts" / "en"
         self.assertEqual({name for name in self.files if (installed / name).is_file()}, set(self.files))

@@ -505,7 +505,7 @@ class AsyncJobCoverageTests(unittest.TestCase):
             (
                 VoiceServiceServicer,
                 "synthesis_job_manager",
-                SynthesisJobRecord("syn-job", SynthesisJobState.CANCELED, "qwen3", "en", False, "speaker-1", 1.0),
+                SynthesisJobRecord("syn-job", SynthesisJobState.CANCELED, "higgs_tts3", "en", False, "speaker-1", 1.0),
                 "CancelSynthesizeSpeechJob",
                 voice_pb2.CancelSynthesizeSpeechJobRequest,
                 voice_pb2.SYNTHESIS_JOB_STATE_CANCELED,

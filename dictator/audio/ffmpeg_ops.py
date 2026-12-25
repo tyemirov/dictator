@@ -63,7 +63,7 @@ def _concat_script(inputs: Sequence[Path]) -> bytes:
     return "".join(f"file 'file:{quoted_path}'\n" for quoted_path in quoted_paths).encode()
 
 
-def _normalised_concat_stream(cap: float | None, level_volume: bool = True):
+def _normalised_concat_stream(cap: float | None, level_volume: bool):
     """Read the files of a concat script from standard input.
 
     The demuxer opens one file at a time, so the open-file limit does not bound the number of files.
@@ -80,8 +80,9 @@ def concat_normalise(
     inputs: Sequence[Path],
     dst: Path,
     cap: float | None,
+    *,
+    level_volume: bool,
     target_sample_rate: int = TARGET_SAMPLE_RATE,
-    level_volume: bool = True,
 ) -> None:
     """Concat WAV inputs of one sample format and peak-normalise the result to -1 dBFS.
 

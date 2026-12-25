@@ -23,7 +23,7 @@ class RuntimeResilienceCoverageTests(unittest.TestCase):
         # Test that it succeeds on second attempt
         store = LocalSynthesisJobStore(Path("/tmp/fake-jobs"))
         with patch.object(Path, "read_text") as mock_read:
-            mock_read.side_effect = [FileNotFoundError("transient"), '{"job_id": "123", "state": "queued", "engine": "qwen3", "language_code": "en", "include_timeline": false, "speaker_artifact_id": "spk1", "created_at_unix_seconds": 123.0, "estimated_total_chunks": 0, "completed_chunks": 0}']
+            mock_read.side_effect = [FileNotFoundError("transient"), '{"job_id": "123", "state": "queued", "engine": "higgs_tts3", "language_code": "en", "include_timeline": false, "speaker_artifact_id": "spk1", "created_at_unix_seconds": 123.0, "estimated_total_chunks": 0, "completed_chunks": 0}']
             record = store._read_record_with_retry(Path("/tmp/fake-jobs/job.json"))
             self.assertEqual(record.job_id, "123")
             self.assertEqual(mock_read.call_count, 2)
@@ -53,7 +53,7 @@ class RuntimeResilienceCoverageTests(unittest.TestCase):
         speaker_record.path = Path("speaker.wav")
         
         synthesis_request = SynthesisRequest(
-            engine=SynthesisEngine.QWEN3,
+            engine=SynthesisEngine.HIGGS_TTS3,
             speaker_wav=Path("speaker.wav"),
             text="hello",
             language_code="en",

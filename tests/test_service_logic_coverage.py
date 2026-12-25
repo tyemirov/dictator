@@ -31,6 +31,8 @@ from dictator.subtitles.service import (
 )
 from dictator.transcription.models import TranscriptionResult, WordSegment
 
+from pocket_tts_fakes import coordinator_without_gpu
+
 
 class FakeTranscriptionService:
     def __init__(self, result: TranscriptionResult | None = None):
@@ -118,167 +120,8 @@ class ServiceLogicCoverageTests(unittest.TestCase):
 
     def test_synthesis_service_and_backend_branches(self):
         backend_module = importlib.import_module("dictator.synthesis.service")
-        fake_qwen_model = types.SimpleNamespace(
-            prompt_calls=[],
-            generate_calls=[],
-        )
-
-        def create_voice_clone_prompt(**kwargs):
-            fake_qwen_model.prompt_calls.append(kwargs)
-            return "voice-clone-prompt"
-
-        def generate_voice_clone(**kwargs):
-            fake_qwen_model.generate_calls.append(kwargs)
-            return ([np.array([0.1, -0.1], dtype=np.float32)], 24000)
-
-        fake_qwen_model.create_voice_clone_prompt = create_voice_clone_prompt
-        fake_qwen_model.generate_voice_clone = generate_voice_clone
-        fake_qwen_model._build_assistant_text = lambda text: f"assistant::{text}"
-        fake_qwen_model._tokenize_texts = lambda texts: [
-            np.zeros((1, max(1, len(text.split()))), dtype=np.int64) for text in texts
-        ]
-        fake_qwen_factory = MagicMock(return_value=fake_qwen_model)
-        fake_torch = types.SimpleNamespace(
-            cuda=types.SimpleNamespace(is_available=lambda: False),
-            bfloat16="bfloat16",
-            float16="float16",
-            float32="float32",
-        )
-        with patch.dict(
-            sys.modules,
-            {
-                "torch": fake_torch,
-                "qwen_tts": types.SimpleNamespace(Qwen3TTSModel=types.SimpleNamespace(from_pretrained=fake_qwen_factory)),
-                "soundfile": types.SimpleNamespace(write=MagicMock()),
-            },
-        ):
-            qwen_backend = backend_module.Qwen3TTSBackend(
-                model_id="qwen-model",
-                dtype="float32",
-                text_token_budget=1,
-            )
-            self.assertIs(qwen_backend.load(), fake_qwen_model)
-            self.assertIs(qwen_backend.load(), fake_qwen_model)
-            qwen_request = SynthesisRequest(
-                engine=SynthesisEngine.QWEN3,
-                speaker_wav=Path("speaker.wav"),
-                text="Hello. Again?",
-                language_code="ru-RU",
-                cap_seconds=None,
-                speaker_artifact_id="speaker-1",
-                speaker_transcript_text="sample transcript",
-            )
-            qwen_session = qwen_backend.open_session(qwen_request)
-            cached_qwen_session = qwen_backend.open_session(qwen_request)
-            self.assertEqual(
-                [chunk.text for chunk in qwen_session.build_chunks("Hello. Again?")],
-                ["Hello.", "Again?"],
-            )
-            self.assertEqual(
-                [chunk.text for chunk in qwen_session.refine_chunk(backend_module.SynthesisChunk.from_units(("Hello.", "Again?")))],
-                ["Hello.", "Again?"],
-            )
-            self.assertEqual(
-                [chunk.text for chunk in qwen_session.refine_chunk(backend_module.SynthesisChunk.from_text("Hello."))],
-                ["Hello."],
-            )
-            generated_chunk = qwen_session.synthesise_chunk("Hello.")
-            self.assertGreater(generated_chunk.duration_seconds, 0.0)
-            self.assertIsNotNone(cached_qwen_session)
-            with self.assertRaisesRegex(ValidationError, "SSML"):
-                qwen_backend.open_session(
-                    SynthesisRequest(
-                        engine=SynthesisEngine.QWEN3,
-                        speaker_wav=Path("speaker.wav"),
-                        text="<speak>Hello.</speak>",
-                        language_code="en",
-                        cap_seconds=None,
-                        speaker_transcript_text="sample transcript",
-                        text_format=SynthesisTextFormat.SSML,
-                    )
-                )
-            uncached_request = SynthesisRequest(
-                engine=SynthesisEngine.QWEN3,
-                speaker_wav=Path("speaker.wav"),
-                text="Hello.",
-                language_code="ru-RU",
-                cap_seconds=None,
-                speaker_transcript_text="sample transcript",
-            )
-            qwen_backend.open_session(uncached_request)
-        fake_qwen_factory.assert_called_once_with(
-            "qwen-model",
-            device_map="cpu",
-            dtype="float32",
-        )
-        fake_qwen_factory.reset_mock()
-        fake_gpu_torch = types.SimpleNamespace(
-            cuda=types.SimpleNamespace(is_available=lambda: True),
-            bfloat16="bfloat16",
-            float16="float16",
-            float32="float32",
-        )
-        with patch.dict(
-            sys.modules,
-            {
-                "torch": fake_gpu_torch,
-                "qwen_tts": types.SimpleNamespace(Qwen3TTSModel=types.SimpleNamespace(from_pretrained=fake_qwen_factory)),
-            },
-            clear=False,
-        ):
-            with self.assertRaisesRegex(DependencyError, "flash-attn is required"):
-                backend_module.Qwen3TTSBackend(model_id="qwen-model", dtype="auto").load()
-        fake_qwen_factory.reset_mock()
-        with patch.dict(
-            sys.modules,
-            {
-                "torch": fake_gpu_torch,
-                "flash_attn": types.ModuleType("flash_attn"),
-                "qwen_tts": types.SimpleNamespace(Qwen3TTSModel=types.SimpleNamespace(from_pretrained=fake_qwen_factory)),
-            },
-        ):
-            backend_module.Qwen3TTSBackend(model_id="qwen-model", dtype="auto").load()
-        fake_qwen_factory.assert_called_once_with(
-            "qwen-model",
-            device_map="cuda:0",
-            dtype="bfloat16",
-            attn_implementation="flash_attention_2",
-        )
-        self.assertEqual(len(fake_qwen_model.prompt_calls), 2)
-        self.assertEqual(fake_qwen_model.prompt_calls[0]["ref_audio"], "speaker.wav")
-        self.assertEqual(fake_qwen_model.prompt_calls[0]["ref_text"], "sample transcript")
-        self.assertFalse(fake_qwen_model.prompt_calls[0]["x_vector_only_mode"])
-        self.assertEqual(fake_qwen_model.generate_calls[0]["language"], "Russian")
-        self.assertEqual(fake_qwen_model.generate_calls[0]["voice_clone_prompt"], "voice-clone-prompt")
-
-        with self.assertRaisesRegex(ValidationError, "speaker_transcript_text"):
-            backend_module.Qwen3TTSBackend(model_id="qwen-model").open_session(
-                SynthesisRequest(
-                    engine=SynthesisEngine.QWEN3,
-                    speaker_wav=Path("speaker.wav"),
-                    text="Hello",
-                    language_code="ru",
-                    cap_seconds=None,
-                )
-            )
-        with self.assertRaisesRegex(ValidationError, "does not support"):
-            backend_module._qwen3_language_name("sv")
-        self.assertEqual(
-            backend_module.Qwen3TTSBackend(model_id="qwen-model", dtype="auto")._resolve_dtype(fake_torch),
-            "float32",
-        )
-        with self.assertRaisesRegex(ValueError, "unsupported qwen3 dtype"):
-            backend_module.Qwen3TTSBackend(model_id="qwen-model", dtype="float8")._resolve_dtype(fake_torch)
         with self.assertRaisesRegex(ValueError, "cannot be empty"):
             backend_module.SynthesisChunk.from_units(("", " "))
-
-        with self.assertRaisesRegex(ValueError, "returned no audio"):
-            backend_module.Qwen3SynthesisSession(
-                types.SimpleNamespace(generate_voice_clone=lambda **kwargs: ([], 24000)),
-                voice_clone_prompt="prompt",
-                language_name="Russian",
-                text_token_budget=16,
-            ).synthesise_chunk("Hello")
 
         class FakeTensor:
             def detach(self):
@@ -330,6 +173,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
             )
             with patch.dict(sys.modules, {"torch": fake_silero_torch}):
                 silero_backend = backend_module.SileroRuTTSBackend(
+                    gpu_memory=coordinator_without_gpu(),
                     model_path=str(model_path),
                     model_sha256=model_digest,
                     default_speaker="baya",
@@ -378,6 +222,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                     apply_tts=MagicMock(side_effect=bad_defaults_apply_tts),
                 )
                 backend_module.SileroRuTTSBackend(
+                    gpu_memory=coordinator_without_gpu(),
                     default_speaker="invalid-default",
                     sample_rate=12345,
                 )._warm_up_quantized_accentor_before_cuda_move(bad_defaults_model)
@@ -427,18 +272,21 @@ class ServiceLogicCoverageTests(unittest.TestCase):
 
                 self.assertEqual(silero_backend._ensure_model_path(fake_silero_torch), model_path)
                 configured_download = backend_module.SileroRuTTSBackend(
+                    gpu_memory=coordinator_without_gpu(),
                     model_path=str(downloaded_path),
                     model_sha256=model_digest,
                 )
                 self.assertEqual(configured_download._ensure_model_path(fake_silero_torch), downloaded_path)
                 with self.assertRaisesRegex(DependencyError, "model digest mismatch"):
                     backend_module.SileroRuTTSBackend(
+                        gpu_memory=coordinator_without_gpu(),
                         model_path=str(model_path),
                         model_sha256="0" * 64,
                     )._ensure_model_path(fake_silero_torch)
                 bad_download_path = Path(tmpdir) / "bad-download" / "v5_6_ru.pt"
                 with self.assertRaisesRegex(DependencyError, "model digest mismatch"):
                     backend_module.SileroRuTTSBackend(
+                        gpu_memory=coordinator_without_gpu(),
                         model_path=str(bad_download_path),
                         model_sha256="0" * 64,
                     )._ensure_model_path(fake_silero_torch)
@@ -447,12 +295,14 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 unchecked_path.parent.mkdir(parents=True, exist_ok=True)
                 unchecked_path.write_bytes(b"unchecked")
                 unchecked_backend = backend_module.SileroRuTTSBackend(
+                    gpu_memory=coordinator_without_gpu(),
                     model_path=str(unchecked_path),
                     model_sha256="",
                 )
                 self.assertEqual(unchecked_backend._ensure_model_path(fake_silero_torch), unchecked_path)
                 with patch.object(Path, "home", return_value=Path(tmpdir)):
                     cached_download = backend_module.SileroRuTTSBackend(
+                        gpu_memory=coordinator_without_gpu(),
                         model_path="",
                         model_sha256=model_digest,
                     )
@@ -462,6 +312,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 repair_home = Path(tmpdir) / "repair-home"
                 with patch.object(Path, "home", return_value=repair_home):
                     repaired_cache = backend_module.SileroRuTTSBackend(
+                        gpu_memory=coordinator_without_gpu(),
                         model_path="",
                         model_sha256=model_digest,
                     )
@@ -473,6 +324,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 bad_cache_home = Path(tmpdir) / "bad-cache-home"
                 with patch.object(Path, "home", return_value=bad_cache_home):
                     bad_cache = backend_module.SileroRuTTSBackend(
+                        gpu_memory=coordinator_without_gpu(),
                         model_path="",
                         model_sha256="0" * 64,
                     )
@@ -602,33 +454,33 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 text_format=SynthesisTextFormat.SSML,
             ).synthesise_chunk("<speak>Привет.</speak>")
 
-        fake_config = types.SimpleNamespace(
-            qwen3_model_id="default-model",
-            qwen3_dtype="float16",
-            qwen3_text_token_budget=128,
+        config = backend_module.SynthesisConfig(
+            higgs_tts3_server="/higgs/bin/sgl-omni",
+            higgs_tts3_data_root="/data",
+            higgs_tts3_kv_cache_size="900MiB",
             silero_ru_model_path="/models/silero/v5_6_ru.pt",
             silero_ru_model_url="https://example.invalid/v5_6_ru.pt",
             silero_ru_model_sha256="abc123",
             silero_ru_default_speaker="xenia",
             silero_ru_sample_rate=48000,
             silero_ru_text_char_budget=777,
-            pocket_tts_model_root="/models/pocket_tts",
-            pocket_tts_max_workers=2,
         )
+        gpu_memory = coordinator_without_gpu()
         with (
-            patch.object(backend_module.SynthesisConfig, "from_env", return_value=fake_config),
-            patch.object(backend_module, "Qwen3TTSBackend", return_value="default-backend") as backend_ctor,
+            patch.object(backend_module, "start_server", return_value="server") as start_server,
+            patch.object(backend_module, "HiggsTTS3Backend", return_value="higgs-backend") as higgs_ctor,
             patch.object(backend_module, "SileroRuTTSBackend", return_value="silero-backend") as silero_ctor,
         ):
-            default_service = backend_module.SpeechSynthesisService()
-        self.assertEqual(default_service.backends[SynthesisEngine.QWEN3], "default-backend")
-        self.assertEqual(default_service.backends[SynthesisEngine.SILERO_RU], "silero-backend")
-        backend_ctor.assert_called_once_with(
-            model_id="default-model",
-            dtype="float16",
-            text_token_budget=128,
+            backends = backend_module.build_synthesis_backends(config, gpu_memory)
+            self.assertEqual(higgs_ctor.call_args.kwargs["start"](), "server")
+        self.assertEqual(backends[SynthesisEngine.HIGGS_TTS3], "higgs-backend")
+        self.assertEqual(backends[SynthesisEngine.SILERO_RU], "silero-backend")
+        self.assertIs(higgs_ctor.call_args.kwargs["gpu_memory"], gpu_memory)
+        start_server.assert_called_once_with(
+            Path("/higgs/bin/sgl-omni"), Path("/data/higgs-tts-3-4b"), Path("/data/higgs-tts-3-cache"), "900MiB"
         )
         silero_ctor.assert_called_once_with(
+            gpu_memory=gpu_memory,
             model_path="/models/silero/v5_6_ru.pt",
             model_url="https://example.invalid/v5_6_ru.pt",
             model_sha256="abc123",
@@ -660,6 +512,9 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                     duration_seconds=1.0,
                 )
 
+            def close(self):
+                self.calls.append("close")
+
         class RefiningInMemorySession(FakeSession):
             def build_chunks(self, text):
                 self.calls.append(("build_chunks", text))
@@ -684,7 +539,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 )
 
         class FakeSessionBackend:
-            engine = SynthesisEngine.QWEN3
+            engine = SynthesisEngine.HIGGS_TTS3
 
             def __init__(self, session=None):
                 self.requests = []
@@ -699,10 +554,10 @@ class ServiceLogicCoverageTests(unittest.TestCase):
         progress_updates = []
         with patch.dict(sys.modules, {"soundfile": soundfile_module}):
             result = backend_module.SpeechSynthesisService(
-                backends={SynthesisEngine.QWEN3: fake_session_backend}
+                backends={SynthesisEngine.HIGGS_TTS3: fake_session_backend}
             ).synthesise_text(
                 SynthesisRequest(
-                    engine=SynthesisEngine.QWEN3,
+                    engine=SynthesisEngine.HIGGS_TTS3,
                     speaker_wav=Path("speaker.wav"),
                     text=" One.\nTwo. ",
                     language_code="ru",
@@ -712,18 +567,20 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                 progress_callback=lambda completed, total: progress_updates.append((completed, total)),
             )
         self.assertEqual(fake_session_backend.requests[0].text, "One. Two.")
+        self.assertEqual(fake_session_backend.session.calls[-1], "close")
         self.assertEqual(result.segments[1].text, "Two.")
         self.assertAlmostEqual(result.segments[1].start_seconds - result.segments[0].end_seconds, 0.18)
         self.assertEqual(progress_updates, [(0, 2), (1, 2), (2, 2)])
         soundfile_module.write.assert_called()
 
         with patch.dict(sys.modules, {"soundfile": types.SimpleNamespace(write=MagicMock())}):
+            rejecting_backend = FakeSessionBackend()
             with self.assertRaisesRegex(ValueError, "No chunks fit"):
                 backend_module.SpeechSynthesisService(
-                    backends={SynthesisEngine.QWEN3: FakeSessionBackend(session=FakeSession())}
+                    backends={SynthesisEngine.HIGGS_TTS3: rejecting_backend}
                 ).synthesise_text(
                     SynthesisRequest(
-                        engine=SynthesisEngine.QWEN3,
+                        engine=SynthesisEngine.HIGGS_TTS3,
                         speaker_wav=Path("speaker.wav"),
                         text="One.",
                         language_code="ru",
@@ -733,14 +590,16 @@ class ServiceLogicCoverageTests(unittest.TestCase):
                     )
                 )
 
+        self.assertEqual(rejecting_backend.session.calls[-1], "close")
+
         refining_backend = FakeSessionBackend(session=RefiningInMemorySession())
         refined_progress_updates = []
         with patch.dict(sys.modules, {"soundfile": types.SimpleNamespace(write=MagicMock())}):
             refined_result = backend_module.SpeechSynthesisService(
-                backends={SynthesisEngine.QWEN3: refining_backend}
+                backends={SynthesisEngine.HIGGS_TTS3: refining_backend}
             ).synthesise_text(
                 SynthesisRequest(
-                    engine=SynthesisEngine.QWEN3,
+                    engine=SynthesisEngine.HIGGS_TTS3,
                     speaker_wav=Path("speaker.wav"),
                     text="One. Two.",
                     language_code="ru",
@@ -767,10 +626,10 @@ class ServiceLogicCoverageTests(unittest.TestCase):
         small_chunk_backend = FakeSessionBackend(session=SmallChunkSession())
         with patch.dict(sys.modules, {"soundfile": types.SimpleNamespace(write=MagicMock())}):
             capped_result = backend_module.SpeechSynthesisService(
-                backends={SynthesisEngine.QWEN3: small_chunk_backend}
+                backends={SynthesisEngine.HIGGS_TTS3: small_chunk_backend}
             ).synthesise_text(
                 SynthesisRequest(
-                    engine=SynthesisEngine.QWEN3,
+                    engine=SynthesisEngine.HIGGS_TTS3,
                     speaker_wav=Path("speaker.wav"),
                     text="One. Two.",
                     language_code="ru",
@@ -787,7 +646,7 @@ class ServiceLogicCoverageTests(unittest.TestCase):
             self.assertFalse(temp_dir.exists())
 
         with self.assertRaisesRegex(ValidationError, "unsupported synthesis engine"):
-            backend_module.SpeechSynthesisService(backends={})._resolve_backend(SynthesisEngine.QWEN3)
+            backend_module.SpeechSynthesisService(backends={})._resolve_backend(SynthesisEngine.HIGGS_TTS3)
 
     def test_diarization_service_branches(self):
         diarization_module = importlib.import_module("dictator.diarization.service")

@@ -99,13 +99,13 @@ class FfmpegOpsTests(unittest.TestCase):
 
     def test_concat_normalise_rejects_empty_input(self):
         with self.assertRaisesRegex(ValueError, "must not be empty"):
-            ffmpeg_ops.concat_normalise([], Path("out.wav"), None)
+            ffmpeg_ops.concat_normalise([], Path("out.wav"), None, level_volume=False)
 
     def test_concat_normalise_applies_volume_when_peak_detected(self):
         detect_stream = _FakeAudioStream(run_result=(b"", b"max_volume: -3.0 dB"))
         audio_stream = _FakeAudioStream()
         with patch.object(ffmpeg_ops, "_normalised_concat_stream", side_effect=[detect_stream, audio_stream]):
-            ffmpeg_ops.concat_normalise([Path("a.wav")], Path("out.wav"), cap=2.0, target_sample_rate=24000)
+            ffmpeg_ops.concat_normalise([Path("a.wav")], Path("out.wav"), cap=2.0, level_volume=False, target_sample_rate=24000)
 
         self.assertIn(("volume", ("2.0dB",), {}), audio_stream.filters)
         self.assertEqual(audio_stream.output_args[1]["ar"], 24000)
@@ -118,7 +118,7 @@ class FfmpegOpsTests(unittest.TestCase):
             detect_stream = _FakeAudioStream(run_result=(b"", stderr))
             audio_stream = _FakeAudioStream()
             with patch.object(ffmpeg_ops, "_normalised_concat_stream", side_effect=[detect_stream, audio_stream]):
-                ffmpeg_ops.concat_normalise([Path("a.wav")], Path("out.wav"), cap=None)
+                ffmpeg_ops.concat_normalise([Path("a.wav")], Path("out.wav"), cap=None, level_volume=False)
             self.assertNotIn("volume", [name for name, _, _ in audio_stream.filters])
 
     def test_trim_and_normalise_raises_when_volumedetect_has_no_match(self):

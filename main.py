@@ -14,7 +14,15 @@ from dictator.synthesis.text import clean, parse_length
 
 def main() -> None:
     from dictator.audio.ffmpeg_ops import concat_normalise, mp3_to_wav
-    from dictator.synthesis.service import SpeechSynthesisService, cleanup_synthesis_result
+    from dictator.runtime import SpeechExecutionRuntime
+    from dictator.runtime.termination import exit_on_termination
+    from dictator.synthesis.service import cleanup_synthesis_result
+    from dictator.synthesis.workflow import (
+        check_higgs_tts3_text,
+        check_higgs_tts3_transcript,
+        resolve_higgs_tts3_language,
+    )
+    from dictator.transport.grpc.config import ServerConfig
     import soundfile as sf
 
     parser = argparse.ArgumentParser()
@@ -23,7 +31,7 @@ def main() -> None:
     parser.add_argument("--output", required=True, help="destination WAV")
     parser.add_argument("--length", help="max duration (e.g. 3m or 180s)")
     parser.add_argument(
-        "--language", default="en", help="TTS language code (e.g. 'en', 'ru')"
+        "--language", default="en", help="language code of the text (e.g. 'en', 'ru')"
     )
     parser.add_argument(
         "--sample-text",
@@ -34,8 +42,12 @@ def main() -> None:
         "--speech",
         help="write JSON timeline alongside audio",
     )
+    parser.add_argument("--config", type=Path, help="YAML file with the `execution.gpu_memory` section of this host")
     parser.add_argument("--force", action="store_true")
     args = parser.parse_args()
+    if args.config is not None and not args.config.is_file():
+        parser.error(f"the configuration file {args.config} is missing")
+    exit_on_termination()
 
     logging.basicConfig(
         level=logging.INFO,
@@ -72,15 +84,21 @@ def main() -> None:
 
         raw_text = Path(args.text).read_text(encoding="utf-8")
         clean_text = clean(raw_text)
-        logging.info("engine: %s", SynthesisEngine.QWEN3.value)
+        check_higgs_tts3_text(clean_text)
+        check_higgs_tts3_transcript(args.sample_text)
+        language = resolve_higgs_tts3_language(args.language)
+        logging.info("engine: %s", SynthesisEngine.HIGGS_TTS3.value)
 
+        runtime = SpeechExecutionRuntime(
+            gpu_memory_config=ServerConfig.from_sources(config_file=args.config).gpu_memory
+        )
         cap_seconds = parse_length(args.length)
-        result = SpeechSynthesisService().synthesise_text(
+        result = runtime.get_synthesis_service().synthesise_text(
             SynthesisRequest(
-                engine=SynthesisEngine.QWEN3,
+                engine=SynthesisEngine.HIGGS_TTS3,
                 speaker_wav=ref_wav,
                 text=clean_text,
-                language_code=args.language,
+                language_code=language,
                 cap_seconds=cap_seconds,
                 speaker_transcript_text=args.sample_text.strip(),
             )
@@ -88,12 +106,10 @@ def main() -> None:
         if not result.wav_paths:
             return
 
-        concat_normalise(result.wav_paths, out_path, cap_seconds)
+        concat_normalise(result.wav_paths, out_path, cap_seconds, level_volume=False)
 
         if args.speech:
-            from dictator.transcription.service import transcribe_words
-
-            word_segments = transcribe_words(out_path, args.language)
+            word_segments = runtime.get_transcription_service().transcribe_words(out_path, args.language)
             timeline = {
                 "textSegments": word_segments,
                 "imageCues": [],

@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import os
 from pathlib import Path
 import socket
@@ -48,20 +47,30 @@ def _env_flag(name: str) -> bool:
 
 
 def assert_baked_model_paths() -> None:
-    path = Path(os.environ.get("DICTATOR_QWEN3_TTS_MODEL_ID", "")).expanduser()
-    assert path.is_dir(), f"DICTATOR_QWEN3_TTS_MODEL_ID does not point to a baked model directory: {path}"
+    root = Path(os.environ["DICTATOR_MODEL_ROOT"])
+    assert (root / "pocket_tts").is_dir(), f"the image has no pocket_tts models in {root}"
+    # The license of Higgs TTS 3 does not permit the model in the image.
+    assert not tuple(root.glob("**/*higgs*")), f"the image contains Higgs model files in {root}"
+
+
+def assert_higgs_server_environment() -> None:
+    from dictator.synthesis.config import SynthesisConfig
+    from dictator.synthesis.higgs.server import server_environment
+
+    server = Path(SynthesisConfig.from_env().higgs_tts3_server)
+    environment = server_environment(server, Path("/tmp/higgs-cache"), os.environ)
+    assert (Path(environment["CUDA_HOME"]) / "lib64" / "libcudart.so").exists(), "libcudart.so is missing"
+    for command in ([str(server), "serve", "--help"], ["g++", "--version"]):
+        subprocess.run(command, check=True, env=environment, stdout=subprocess.DEVNULL)
 
 
 def assert_dependency_imports() -> None:
     import pyannote.audio
-    import qwen_tts  # noqa: F401
     import soundfile  # noqa: F401
     import whisper  # noqa: F401
     import whisperx  # noqa: F401
 
     assert pyannote.audio.__version__.startswith("4.2."), pyannote.audio.__version__
-    assert importlib.util.find_spec("flash_attn") is not None, "flash_attn is not installed"
-    subprocess.run(["sox", "--version"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def assert_cuda_runtime_if_required() -> None:
@@ -218,6 +227,7 @@ def download_artifact(stub, artifact_id: str, *, metadata) -> bytes:
 
 
 def assert_grpc_voice_roundtrip() -> None:
+    """Clone a synthetic voice. The Hugging Face cache volume must contain the prepared Higgs model."""
     metadata = (("authorization", f"Bearer {AUTH_TOKEN}"),)
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -248,7 +258,7 @@ def assert_grpc_voice_roundtrip() -> None:
                         speaker_artifact_id=source_artifact.artifact_id,
                         text="Blackbox Docker probe.",
                         language_code="en",
-                        synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+                        synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
                         speaker_transcript_text=PROBE_SAMPLE_TEXT,
                     ),
                     metadata=metadata,
@@ -342,6 +352,7 @@ def assert_grpc_pocket_tts_roundtrip() -> None:
 def main() -> int:
     assert_baked_model_paths()
     assert_dependency_imports()
+    assert_higgs_server_environment()
     assert_cuda_runtime_if_required()
     assert_default_entrypoint_starts()
     assert_whisper_loader_call_shape()
@@ -350,7 +361,7 @@ def main() -> int:
     if _env_flag(FULL_SYNTHESIS_ENV):
         assert_grpc_voice_roundtrip()
     else:
-        print(f"Skipping full Qwen3 synthesis probe; set {FULL_SYNTHESIS_ENV}=1 to enable.")
+        print(f"Skipping the Higgs voice-clone probe; set {FULL_SYNTHESIS_ENV}=1 to enable.")
     print("Docker image blackbox probe passed.")
     return 0
 

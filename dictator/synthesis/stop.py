@@ -2,11 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Callable
+from dictator.runtime.cancellation import StopCheck, never_stop
 
-StopCheck = Callable[[], bool]
-
-
-def never_stop() -> bool:
-    """Stop check for callers that always wait for the result."""
-    return False
+__all__ = ["StopCheck", "never_stop"]

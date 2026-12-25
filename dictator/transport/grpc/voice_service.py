@@ -108,19 +108,19 @@ class VoiceServiceServicer(BaseServicer, voice_pb2_grpc.VoiceServiceServicer):
         speaker_artifact_id: str = "",
         speaker_transcript_text: str = "",
     ) -> SynthesisEngine:
-        if engine_value == voice_pb2.SYNTHESIS_ENGINE_QWEN3:
-            return SynthesisEngine.QWEN3
+        if engine_value == voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3:
+            return SynthesisEngine.HIGGS_TTS3
         if engine_value == voice_pb2.SYNTHESIS_ENGINE_SILERO_RU:
             return SynthesisEngine.SILERO_RU
         if engine_value == voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS:
             return SynthesisEngine.POCKET_TTS
         if engine_value == voice_pb2.SYNTHESIS_ENGINE_UNSPECIFIED:
             if speaker_artifact_id.strip() or speaker_transcript_text.strip():
-                return SynthesisEngine.QWEN3
-            return SynthesisEngine.SILERO_RU if base_language_code(language_code) == "ru" else SynthesisEngine.QWEN3
+                return SynthesisEngine.HIGGS_TTS3
+            return SynthesisEngine.SILERO_RU if base_language_code(language_code) == "ru" else SynthesisEngine.HIGGS_TTS3
         raise ValidationError(
             "dictator.grpc.voice.synthesis_engine_required",
-            "synthesis_engine must be QWEN3, SILERO_RU, POCKET_TTS, or unspecified for language-based defaulting",
+            "synthesis_engine must be HIGGS_TTS3, SILERO_RU, POCKET_TTS, or unspecified for language-based defaulting",
         )
 
     def _resolve_synthesis_text_format(self, request) -> SynthesisTextFormat:
@@ -201,7 +201,7 @@ class VoiceServiceServicer(BaseServicer, voice_pb2_grpc.VoiceServiceServicer):
             if request.synthesis_engine not in voice_pb2.SynthesisEngine.values():
                 raise ValidationError(
                     "dictator.grpc.voice.synthesis_engine_required",
-                    "synthesis_engine must be QWEN3, SILERO_RU, POCKET_TTS, or unspecified for voice discovery",
+                    "synthesis_engine must be HIGGS_TTS3, SILERO_RU, POCKET_TTS, or unspecified for voice discovery",
                 )
             language = base_language_code(request.language_code)
             return voice_pb2.ListSynthesisVoicesResponse(

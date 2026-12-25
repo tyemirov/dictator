@@ -79,7 +79,7 @@ def media_server(root, models):
             SimpleNamespace(load_audio=lambda path: decode_pcm(Path(path)).astype(np.float32) / 32768, SAMPLE_RATE=16000),
         )))
         stack.enter_context(patch("dictator.alignment.whisperx_backend.resolve_device", return_value="cpu"))
-        stack.enter_context(patch("dictator.alignment.whisperx_backend.load_cached_alignment_model", return_value=(object(), {})))
+        stack.enter_context(patch("dictator.alignment.whisperx_backend.load_alignment_model", return_value=(object(), {})))
         stack.enter_context(patch("torch.from_numpy", create=True, side_effect=lambda samples: SimpleNamespace(unsqueeze=lambda axis: np.expand_dims(samples, axis))))
         transcription = TranscriptionService(model_loader=lambda _: models.whisper)
         alignment = AlignmentService()

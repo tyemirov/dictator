@@ -7,13 +7,13 @@ Two small, self-contained Python utilities:
 | Script           | Purpose                                                                                                                                                                                                                                       |
 |------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **`extract.py`** | Carve out the **clearest window** (default 20 s) from a noisy archival recording using Whisper ASR confidence + SNR heuristics, with a speaker-diarization model provided by `pyannote.audio`, then output a peak-normalised 24 kHz mono WAV. |
-| **`main.py`**    | Feed that reference sample (or any WAV/MP3) plus its transcript to **Qwen3-TTS** and synthesise arbitrarily long speech from plain text – again to a peak-normalised 24 kHz mono WAV.                                                     |
+| **`main.py`**    | Feed that reference sample (or any WAV/MP3) plus its transcript to **Higgs TTS 3** and synthesise arbitrarily long speech from plain text – again to a peak-normalised 24 kHz mono WAV.                                                     |
 
 ---
 
 ## Prerequisites
 
-You **must** run this project under **Python 3.11.8**, as some dependencies (pyannote.audio, Qwen3-TTS) don’t ship
+You **must** run this project under **Python 3.11.8**, as some dependencies (such as pyannote.audio) don’t ship
 wheels for newer interpreters. We recommend installing via **pyenv**:
 
 ```bash
@@ -62,6 +62,9 @@ python extract.py --input output/recording.wav --output output/reference.wav
 
 Replace the value of `--sample-text` with the exact words in the reference clip.
 The separate text file contains the new passage to read.
+
+`main.py` needs the Higgs model files and the server environment `/opt/higgs-venv` of the GPU image.
+See [Higgs TTS 3](#higgs-tts-3).
 
 ```bash
 printf '%s\n' 'A small boat crossed the lake just before sunset.' > output/passage.txt
@@ -210,9 +213,9 @@ Use the blocking convenience methods by default. For explicit submit/get/wait jo
 
 Dictator uses the Python bindings in `dictator/speech/v1/`.
 [The generator](scripts/generate_grpc_stubs.py) pins the seven Speech v1 schemas to
-the [schema commit](https://github.com/tyemirov/dictator/tree/c3c05a912e289a1c8fba32d7999d3ebc9bfecaf7/proto/dictator/speech/v1).
+the [schema commit](https://github.com/tyemirov/dictator/tree/2f45786665c30c039be084ce57df7136a6545625/proto/dictator/speech/v1).
 It reads the schemas from local Git history into a temporary directory.
-If a shallow clone lacks that commit, run `git fetch origin c3c05a912e289a1c8fba32d7999d3ebc9bfecaf7`.
+If a shallow clone lacks that commit, run `git fetch origin 2f45786665c30c039be084ce57df7136a6545625`.
 Merge a branch that adds a schema commit with a merge commit. A squash or rebase removes the pinned commit from history.
 
 Regenerate the Python files and verify the result with the pinned tools in `tools/proto-python`.
@@ -235,15 +238,71 @@ The compose setup mounts persistent caches for Hugging Face, Whisper, and Torch 
 
 * GPU is required. Supported deployment assumes an NVIDIA GPU and the NVIDIA Container Toolkit.
 * `HF_TOKEN` is required in the container environment and should be exported in your shell before starting Dictator.
-* Both `Dockerfile` and `Dockerfile.gpu` use multi-stage builds so compilers and other build-only packages stay out of the final runtime image.
+* Both `Dockerfile` and `Dockerfile.gpu` use multi-stage builds so build-only packages stay out of the final runtime image. The GPU image keeps `gcc` and `g++`, because the Higgs server compiles GPU code at its first start.
 * `Dockerfile.gpu` installs the CUDA 12.8 Torch wheel set and is the supported runtime image.
-* `Dockerfile.gpu` now prefetches the default Qwen voice-cloning model, `Qwen/Qwen3-TTS-12Hz-1.7B-Base`, and the Silero Russian `v5_6_ru` preset-speaker model into `/opt/models` during the image build, so the synthesis engines do not need to download weights on first container startup. The Silero package is verified with `DICTATOR_SILERO_RU_MODEL_SHA256` before it is loaded.
+* `Dockerfile.gpu` prefetches the Silero Russian `v5_6_ru` preset-speaker model into `/opt/models` during the image build, so the engine does not download it at the first start. The Silero package is verified with `DICTATOR_SILERO_RU_MODEL_SHA256` before it is loaded.
 * `Dockerfile.gpu` also installs the four Pocket TTS models and narrator files in `/opt/models/pocket_tts`. [The catalog](dictator/synthesis/pocket/catalog.json) pins the source revision, size, and SHA-256 digest of each file. The Russian files include 500 MB of RuAccent data for word stress.
 * Pocket TTS runs on the GPU in worker processes. Each worker holds the model of one language. Simultaneous requests in one language can use more than one worker. `DICTATOR_POCKET_TTS_MAX_WORKERS` (default `4`) limits the workers. A Russian worker uses approximately 1 GB more system memory than the other workers. If more languages than this limit are in use, the service loads a model again at each change of language.
-* That `1.7B` default is the quality-first choice for voice cloning, not the smallest one. Expect a larger GPU image and a slower bake/prefetch step than with the lighter `0.6B` model.
-* `Dockerfile.gpu` also installs the official `flash-attn` wheel for Torch 2.8 / CUDA 12 and the `sox` binary so the baked Qwen3 runtime has its intended acceleration and toolchain available at startup.
+* `Dockerfile.gpu` installs the Higgs TTS 3 server in a second Python environment, `/opt/higgs-venv`, from `requirements-higgs.txt`. The image does not contain the Higgs model.
 * The published container package is `ghcr.io/tyemirov/dictator`.
 * The GPU container still uses Python 3.11.8. The host provides the actual NVIDIA device through Docker; without that runtime integration, Dictator will not function correctly.
+
+### Higgs TTS 3
+
+Higgs TTS 3 is the only voice-clone engine. Its license permits personal experiments and creative works of the operator.
+Read the [conditions of use](dictator/synthesis/higgs/NOTICE.md) before you install the model.
+Give this credit with each published work: "This audio was created with Boson AI's Higgs Audio — https://www.boson.ai/higgs-audio"
+
+Install the model before the first Higgs request. The command downloads 8.7 GB to the Hugging Face cache volume and verifies the files.
+Then it starts the model server once to compile the GPU code. This start takes up to 6 minutes and needs free GPU memory.
+
+```bash
+docker compose run --rm dictator python scripts/prepare_higgs_model.py
+```
+
+If the model is missing or damaged, Higgs requests return a typed error. The other engines stay available.
+
+Dictator starts the model server at the first Higgs request, which takes 78 s to 95 s. Use a synthesis job, because the public route ends a direct request that has no response after 30 s.
+The server stays in memory until a different model needs its GPU memory.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DICTATOR_HIGGS_TTS3_SERVER` | `/opt/higgs-venv/bin/sgl-omni` | The server command |
+| `DICTATOR_HIGGS_TTS3_DATA_ROOT` | `~/.cache/huggingface/dictator` | The model files and the compiled GPU code |
+| `DICTATOR_HIGGS_TTS3_KV_CACHE_SIZE` | `512MiB` | The size of the model cache on the GPU. If you change it, also change the `higgs_tts3` memory requirement. |
+
+### GPU Memory
+
+All Dictator models share one GPU. Before a model loads, Dictator compares the free memory with the requirement of the model and a reserve.
+
+* Only one model loads at a time. The requests wait in arrival order.
+* If the memory is not sufficient, Dictator unloads the idle model with the oldest last use. This can be Higgs, a Pocket TTS worker, Whisper, WhisperX, or pyannote.
+* An unloaded model loads again for its next request.
+* Dictator does not stop a process that has an active request. A synthesis request keeps its process until the request ends.
+* A transcription, alignment, or diarization request keeps its model only while the model does its work.
+* Each Whisper, WhisperX, and pyannote model does the work of one request at a time. The other requests wait.
+* Silero stays in memory until the service stops.
+* A cancellation or a deadline ends the wait.
+* The driver returns the memory of a stopped process with a delay. Dictator waits a maximum of 10 s for this memory.
+* If the memory cannot become sufficient, the request fails with `dictator.runtime.gpu_memory_unavailable`.
+* If a model has no measured requirement, its load fails with `dictator.runtime.gpu_memory_requirement_missing`.
+* On a host without a GPU, these rules do not apply.
+
+`MEASURED_REQUIREMENTS_MIB` in [`dictator/runtime/gpu_memory.py`](dictator/runtime/gpu_memory.py) contains the requirements.
+To change a value for one host, set it in `config.yml`:
+
+```yaml
+execution:
+  gpu_memory:
+    reserve_mib: 512
+    requirements_mib:
+      pocket_tts: 1195
+```
+
+The model names are `higgs_tts3`, `pocket_tts`, `silero_ru`, `pyannote`, `whisper/<size>`, and `whisperx/<size>`.
+The `whisperx` sizes are `base`, `large`, and `1b`. The language of the alignment sets the size.
+The memory of WhisperX increases with the duration of the audio. Its requirements are for 5 minutes of audio.
+`scripts/measure_gpu_memory.py` measures the requirements on a GPU host.
 
 ## Browser Voice Clone Demo
 
@@ -265,7 +324,7 @@ The page asks the user to read:
 > If you know me well, you can hear the difference between my polite voice, my tired voice, and the one I use when I am truly delighted.
 
 The browser page no longer chooses the Dictator gRPC target. The backend bridge owns that connection and, in Docker, always talks to the internal alias `dictator-grpc:50051`.
-The demo now uses Qwen3-TTS only, so the full recorded sample plus its fixed transcript go directly into the voice-cloning request.
+The demo uses Higgs TTS 3 only, so the full recorded sample plus its fixed transcript go directly into the voice-cloning request.
 
 For a Dockerized test page using `ghttp` as the frontend and the existing Python HTTP bridge behind `/api`, provide a local TLS certificate and key and start:
 
@@ -380,22 +439,24 @@ Typical runtime on an RTX 3060 for a 30-minute 44 kHz FLAC is \~70 s.
 
 ## `main.py` usage
 
+If the `--config` file refers to an environment variable, the variable must have a value. The repository `config.yml` refers to `DICTATOR_GRPC_AUTH_TOKEN`.
+
 ```text
 usage: main.py --sample WAV/MP3 --sample-text TEXT --text TXT --output WAV [options]
 
-  --sample-text TEXT    required transcript of the reference audio
+  --sample-text TEXT    required transcript of the reference audio (maximum 30 s)
 
 optional arguments
   --length 10s|3m|1.5h   cap final audio; stops on last full sentence
   --language CODE       TTS language code (default: en)
   --speech JSON        write JSON timeline with text/metadata
+  --config YAML          file with the `execution.gpu_memory` section of this host
   --force                overwrite existing output
 ```
 
 * Input text is **cleaned** (Unicode NFKC, whitespace collapsed).
-* Voice cloning now uses **Qwen3-TTS** only.
-* The default model is `Qwen/Qwen3-TTS-12Hz-1.7B-Base`.
-* Qwen3-TTS uses the full speaker sample plus its transcript and packs sentences by tokenizer budget.
+* Voice cloning uses **Higgs TTS 3** only. See [its installation and conditions of use](#higgs-tts-3).
+* Higgs TTS 3 uses the full speaker sample plus its transcript, and speaks complete sentences in chunks of at most 400 characters. Japanese, Korean, and Chinese chunks have at most 130 characters. This value was not measured.
 * The gRPC synthesis service defaults `language_code=ru` requests with no explicit engine and no reference-speaker fields to **Silero `v5_6_ru`** at 24 kHz, using preset speaker `baya` unless `preset_speaker` is set to another discovered Silero speaker (`aidar`, `baya`, `kseniya`, `eugene`, or `xenia`); callers can discover Silero preset speakers with `ListSynthesisVoices`, request another positive output sample rate with `audio_format.sample_rate_hz`, and pass Silero-only SSML via `text_format=SYNTHESIS_TEXT_FORMAT_SSML` for `<break>`, `<prosody>`, `<p>`, and `<s>` controls.
 * The gRPC synthesis service also has **Pocket TTS**. It has one female narrator for `en`, `fr`, `es`, and `ru`, and it needs no reference sample. A request must select it with `SYNTHESIS_ENGINE_POCKET_TTS`:
 
@@ -409,7 +470,7 @@ optional arguments
 
   See the [client guide](docs/client-integration.md#pocket-tts) for voice selection, jobs, and audio retrieval.
 * Synthesis stops when the next sentence would exceed `--length`.
-* All chunks concatenated with FFmpeg, `dynaudnorm` + –1 dBFS, 24 kHz mono. Pocket TTS output has one gain to –1 dBFS and no `dynaudnorm`.
+* All chunks concatenated with FFmpeg, 24 kHz mono. Higgs TTS 3 and Pocket TTS output has one gain to –1 dBFS. Silero output has `dynaudnorm` before this gain.
 * When `--speech` is provided, a JSON file is written containing:
 
   ```json
@@ -449,7 +510,7 @@ FWD runs `make ci` during `make deploy`. For other work, use `make test` and sel
 ## Dependencies
 
 * **Python 3.11.8** (via pyenv; see “0 Prerequisites”)
-* **FFmpeg** (with `dynaudnorm` filter) – e.g. `sudo apt install ffmpeg`
+* **FFmpeg** (with the `dynaudnorm` filter for Silero) – e.g. `sudo apt install ffmpeg`
 * Python libraries in `requirements.txt`
 
     * Torch wheels matching your CUDA version (see the [PyTorch site](https://pytorch.org/get-started/locally/))
@@ -458,7 +519,7 @@ FWD runs `make ci` during `make deploy`. For other work, use `make test` and sel
     * numpy
     * openai-whisper
     * pyannote.audio
-    * qwen-tts
+    * transformers
     * pocket-tts
 
 ---
@@ -467,7 +528,8 @@ FWD runs `make ci` during `make deploy`. For other work, use `make test` and sel
 
 This project is proprietary software. All rights reserved by Marco Polo Research Lab.
 
-Qwen3-TTS, Whisper, pyannote, and Silero licenses apply to their respective models. Review Silero model licensing before commercial use.
+Whisper, pyannote, and Silero licenses apply to their respective models. Review Silero model licensing before commercial use.
+Higgs TTS 3 has a non-commercial license with [conditions of use](dictator/synthesis/higgs/NOTICE.md).
 The Pocket TTS models and narrator have their own [credits and licenses](dictator/synthesis/pocket/NOTICE.md).
 
 See the [LICENSE](./LICENSE) file for details.

@@ -25,7 +25,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgomp1 \
     libsndfile1 \
     pkg-config \
-    sox \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash app
@@ -33,10 +32,17 @@ RUN useradd --create-home --shell /bin/bash app
 WORKDIR /app
 
 COPY requirements.txt /app/
-COPY requirements-gpu.txt /app/
+COPY requirements-higgs.txt /app/
 COPY scripts/prefetch_synthesis_models.py /app/scripts/prefetch_synthesis_models.py
 COPY dictator/synthesis/pocket/catalog.json /app/dictator/synthesis/pocket/catalog.json
 COPY dictator/synthesis/pocket/voices /app/dictator/synthesis/pocket/voices
+
+# The server compiles GPU code. Its tools expect the names libcudart.so and lib64.
+RUN python -m venv /opt/higgs-venv && \
+    /opt/higgs-venv/bin/python -m pip install --no-cache-dir --no-deps -r /app/requirements-higgs.txt && \
+    cd /opt/higgs-venv/lib/python3.11/site-packages/nvidia/cu13 && \
+    ln -sfn libcudart.so.13 lib/libcudart.so && \
+    ln -sfn lib lib64
 
 RUN python -m venv ${VIRTUAL_ENV} && \
     python -m pip install --upgrade pip setuptools wheel && \
@@ -45,7 +51,7 @@ RUN python -m venv ${VIRTUAL_ENV} && \
         --extra-index-url https://pypi.org/simple \
         torch==${TORCH_VERSION} \
         torchaudio==${TORCHAUDIO_VERSION} && \
-    python -m pip install --no-cache-dir -r /app/requirements-gpu.txt && \
+    python -m pip install --no-cache-dir -r /app/requirements.txt && \
     python /app/scripts/prefetch_synthesis_models.py --output-root ${DICTATOR_MODEL_ROOT}
 
 FROM python:3.11.8-slim-bookworm
@@ -57,7 +63,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH=/opt/venv/bin:$PATH \
     HOME=/home/app \
     DICTATOR_MODEL_ROOT=/opt/models \
-    DICTATOR_QWEN3_TTS_MODEL_ID=/opt/models/qwen3 \
     DICTATOR_SILERO_RU_MODEL_PATH=/opt/models/silero/v5_6_ru.pt \
     HF_HOME=/home/app/.cache/huggingface \
     HUGGINGFACE_HUB_CACHE=/home/app/.cache/huggingface/hub \
@@ -68,15 +73,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     espeak-ng \
     ffmpeg \
+    g++ \
+    gcc \
+    libc6-dev \
     libgomp1 \
     libsndfile1 \
-    sox \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --shell /bin/bash app
 
 WORKDIR /app
 
+COPY --from=builder /opt/higgs-venv /opt/higgs-venv
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /opt/models /opt/models
 COPY . /app

@@ -1,5 +1,8 @@
 # ISSUES
 
+[repo:LLMProxy]: https://github.com/tyemirov/llm-proxy
+[repo:MediaOps]: https://github.com/MarcoPoloResearchLab/MediaOps
+
 Entries record newly discovered requests or changes.
 
 Read @AGENTS.md (Workflow section), @POLICY.md, and relevant stack guides before implementing changes.
@@ -113,80 +116,125 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Run `make ci`.
   - Run gateway `plan-app-release` for the committed application.
 
-- [ ] [I001] (P1) {P001} Build the Higgs TTS 3 qualification harness
+- [x] [I001] (P1) Qualify Higgs TTS 3 on the Dictator GPU
   Goal:
-  Produce repeatable evidence for the adoption contract from P001.
+  Show if Higgs TTS 3 operates correctly on the `computercat` GPU before Dictator gets a new engine.
+  Record the memory, speed, and quality values that I009 and F006 use.
+
+  Context:
+  - The candidate is `bosonai/higgs-tts-3-4b` at revision `239f63fb7b02b1aa085f98d9efae5e35cc5523e8`.
+  - This model was the latest Higgs speech model with public weights on 2026-12-24.
+  - Boson released Higgs TTS 3.1 on 2026-12-02. It is a hosted API, and no public weights were found.
+  - The model file `model.safetensors` has 9,309,834,930 bytes.
+  - Its SHA-256 value is `2f7965264c360b38180885006944aa16bd1de20f4e6cff79f6473bfcf8ae3d5a`.
+  - The candidate server is `sglang-omni` 0.3.0. It requires Python 3.11 or 3.12 and `torch` 2.14.1.
+  - Dictator uses `torch` 2.8.0. Thus, the server needs a separate Python environment.
+  - `computercat` has one NVIDIA RTX 3090 with 24,576 MiB of memory and driver 580.196.07.
+  - Boson confirms operation with 40 GB of GPU memory. Boson reports operation with 24 GB, but did not verify it.
+  - The Dictator container has 64 MiB of shared memory. The `sglang-omni` guide starts its container with 32 GB.
+  - The `fwd` manifest has no field for shared memory.
+
+  Progress:
+  - On 2026-12-24, the GPU test finished. `.mprlab/HIGGS_TTS3_QUALIFICATION.md` contains the report.
+  - Higgs operates with 64 MiB of shared memory and releases all its GPU memory after a stop.
+  - The 100 sequential requests gave no memory error. Five clips had a silence defect or reached the token limit.
+  - The audio pairs are in `_scratch/I001/listen.html` on the computer of the owner.
+
+  Resolution:
+  - Result: `approved`. On 2026-12-24, the owner listened to the audio pairs and selected Higgs as the better engine.
+  - The owner also decided to retire Qwen3. I011 removes it.
 
   Requirements:
-  - Add `scripts/qualify_higgs_tts3.py` as the qualification entrypoint.
-  - Add a versioned qualification manifest without private audio.
-  - Read all revisions, hashes, hardware values, workloads, and limits from the P001 contract.
-  - Use the same consented reference samples for Qwen3 and Higgs TTS 3.
-  - Measure intelligibility, speaker similarity, duration accuracy, startup time, latency, real-time factor, memory, and failure rate.
-  - Do a test of cloning, each approved language, code switching, long text, reference reuse, timeout, and cancellation.
-  - Run a 100-request soak with the concurrency value from P001.
-  - Run the approved Whisper, WhisperX, diarization, and Silero workloads during the resource test.
-  - Do a test of the approved sidecar placement with gateway-supported container options.
-  - Write machine-readable results and a readable qualification report.
+  - Add `scripts/qualify_higgs_tts3.py` as the only entry point.
+  - Use a temporary container on `computercat` with the limits of the deployed Dictator container.
+  - Get authorization from the operator before each test on `computercat`.
+  - Start `sgl-omni serve` from a separate Python environment on a loopback port.
+  - Pin the package versions, the model revision, and the model hash.
+  - Find the smallest memory limit that gives correct speech for one request at a time.
+  - Measure the time to start the server and the time to stop it.
+  - Measure the GPU memory before the start, at the peak, and after the stop.
+  - Measure the same values for the current Qwen3 model.
+  - Measure latency and real-time factor for short text and long text.
+  - Compare Qwen3 and Higgs with the same reference audio and the same text.
+  - Use only reference audio with recorded consent.
+  - Do a test of English, French, Spanish, Russian, and Bulgarian.
+  - Do a test of cancellation during speech generation.
+  - Find the text length that keeps one chunk below the `max_new_tokens` limit.
 
   Deliverables:
-  - Add the qualification entrypoint, manifest schema, automated tests, and usage document.
-  - Record exact commands, revisions, hashes, hardware facts, measurements, and output hashes.
-  - Record one result for each P001 acceptance limit.
-  - Record `approved` or `rejected` as the final result.
+  - Add the script and a report with the commands, versions, hashes, and measurements.
+  - Add audio pairs for a listening test.
+  - Record `approved` or `rejected` as the result.
 
   Validation:
-  - Reproduce all recorded samples from the qualification manifest.
-  - Confirm that each accepted file is a 24 kHz mono WAV file.
-  - Confirm that the report contains no omitted result or undefined limit.
-  - Confirm that an approved result meets every P001 limit.
-  - Run the qualification harness tests.
+  - Confirm that the server starts with 64 MiB of shared memory, or record the exact failure.
+  - Confirm that the GPU memory returns to its initial value after the server stops.
+  - Confirm that 100 sequential requests finish without a memory error.
+  - Confirm that each result is a 24 kHz mono WAV file with the complete text.
+  - Confirm that the user listened to the audio pairs and accepted the quality.
 
-- [ ] [I002] (P1) {I001} Replace Qwen3 with the Higgs TTS 3 sidecar
+- [-] [I009] (P1) Control GPU memory for Higgs and the other Dictator models
   Goal:
-  Replace the Qwen3 API and runtime in one forward-only change.
+  Let Dictator stop an idle Higgs process when a different model needs its GPU memory.
+  F006 requires this change.
+
+  Context:
+  - `computercat` has 24,576 MiB of GPU memory. In I001, Higgs used a maximum of 13,792 MiB to 15,553 MiB.
+  - Thus, 9 GB to 10.5 GB stays available for all other models.
+  - Four Pocket TTS models used 3.6 GB in F005. The memory of Silero, Whisper, WhisperX, and pyannote is not measured.
+  - Whisper keeps one model for each requested size, up to `large-v3`. WhisperX keeps one model for each language.
+  - These models stay in memory until the service stops. Only Pocket TTS can release a model.
+  - No component compares the free GPU memory with the needs of a new model.
+  - Each job type has its own worker. Thus, different models can load at the same time.
+  - The end of a model process releases all its GPU memory. Higgs released its memory in 0.7 s in I001.
+  - I011 removes Qwen3. Thus, this issue does not move Qwen3 into a process or change between two voice-clone engines.
+
+  Progress:
+  - On 2026-12-24, the coordinator, its configuration, its tests, and the `README.md` rules were complete in the source.
+  - An independent review found defects in the release of memory and in the end of the program. They are corrected.
+  - The memory table contains a measured value for each model.
+  - `scripts/measure_gpu_memory.py` measures each model. It must run on `computercat` with authorization from the operator.
+  - The operator authorized the test on 2026-12-24. At 23:02 PST, during `whisperx/1b` with 5 minutes of audio, the GPU stopped (`Xid 79`, then `Xid 154`: node reboot required).
+  - The cause of the stop is not known. The values below are from before the stop.
+  - With 10 minutes of audio, in MiB: `higgs_tts3` 13522, `pocket_tts` 1195, `silero_ru` 406, `whisper/tiny` 348, `whisper/base` 566, `whisper/small` 1716, `whisper/medium` 4690, `whisper/large-v2` 9782, `whisper/large-v3` 9784, `whisper/turbo` 5258.
+  - With 1 minute and 5 minutes of audio, in MiB: `whisperx/base` 1530 and 6050, `whisperx/large` 2734 and 8754. `whisperx/1b` used 5378 with 1 minute.
+  - The memory of WhisperX increases with the duration of the audio, because Dictator aligns the complete audio as one segment. The table contains the values for 5 minutes.
+  - After a power-off, the operator authorized a second `whisperx/1b` test. It passed on 2026-12-25 with a maximum of 77 C and 301 W, and the kernel log contained no GPU error.
+  - With 5 minutes of audio, `whisperx/1b` used 11398 MiB. With 1, 5, and 10 minutes of audio, `pyannote` used 11878, 10848, and 11104 MiB. These two models had a memory limit of 12492 MiB, to protect production.
+  - The measurements showed a defect. Whisper, WhisperX, and pyannote kept their memory until the service stopped. After one `pyannote` request, 12698 MiB could become free, and Higgs requires 13456 MiB with the reserve. Thus, voice cloning failed until a restart.
+  - On 2026-12-25, the owner decided that Dictator can unload these models when they are idle. The change is complete in the source.
+  - An independent review found defects in the release of memory after a failure and in the count of simultaneous requests. They are corrected. Each Whisper, WhisperX, and pyannote model now does the work of one request at a time.
+  - The unit tests, the gRPC integration tests, and the test on the GPU pass. After a `pyannote` request, a voice clone passed without a restart. I005 contains the results.
 
   Requirements:
-  - Start this issue only when I001 records `approved`.
-  - Use the model, runtime, container, settings, limits, and placement from P001 and I001.
-  - Reserve protobuf number `1` and the name `SYNTHESIS_ENGINE_QWEN3`.
-  - Add `SYNTHESIS_ENGINE_HIGGS_TTS3` with protobuf number `3`.
-  - Add `HIGGS_TTS3` with the internal value `higgs_tts3`.
-  - Regenerate the checked-in Python and Go SDK files.
-  - Route reference-audio synthesis to Higgs TTS 3.
-  - Keep Russian preset-speaker synthesis on Silero.
-  - Require `speaker_artifact_id` and `speaker_transcript_text` for Higgs voice cloning.
-  - Implement `HiggsTTS3Backend` with the approved sidecar HTTP contract.
-  - Apply the approved timeout, text, sampling, and inflight limits.
-  - Propagate gRPC deadlines and job cancellation to the sidecar request.
-  - Validate the sidecar identity, response status, error body, and WAV properties.
-  - Map sidecar failures to documented Dictator error codes.
-  - Exclude text, reference audio, data URLs, and tokens from normal logs.
-  - Build the sidecar image from the approved immutable revisions.
-  - Verify all model hashes before the sidecar becomes ready.
-  - Add the sidecar to `docker-compose.yml` with its required health check.
-  - Preserve current artifact, duration, chunk, progress, timeline, and Silero behavior.
-  - Remove all Qwen3 code, configuration, dependencies, images, assets, tests, and documentation.
-  - Remove Qwen3 and its FlashAttention package from `Dockerfile.gpu`.
-  - Keep the GPU packages that the other Dictator services require.
-  - Update the CLI, browser demo, examples, README, and client documentation.
+  - Measure the GPU memory of Silero, WhisperX, pyannote, and each Whisper size on `computercat`.
+  - Add `GpuMemoryCoordinator` in `dictator/runtime/gpu_memory.py`. Make `SpeechExecutionRuntime` its owner.
+  - Give each model a measured memory requirement in the configuration.
+  - Before each model load, compare the free GPU memory with the requirement and a fixed reserve.
+  - Permit only one model load at a time.
+  - If the memory is not sufficient, unload the idle model with the oldest last use.
+  - Confirm that the memory is free before the next model load.
+  - Never stop a model process that has an active request.
+  - Keep one lease for a complete synthesis request.
+  - If all these model processes are active, put the new request in a queue. Serve the queue in arrival order.
+  - Stop the queue wait after a cancellation or a deadline.
+  - If the memory cannot become sufficient, return `dictator.runtime.gpu_memory_unavailable`.
+  - Keep Silero, Whisper, WhisperX, and pyannote in the main process. The coordinator unloads Whisper, WhisperX, and pyannote when they are idle and a different model needs the memory (owner decision, 2026-12-25). Silero stays in memory.
+  - Keep Higgs in memory until a different model needs the space. Its start takes 78 s to 95 s.
+  - Write the model name, load time, free memory, and stop reason to the log.
+  - Keep the current behavior on a host without a GPU.
 
   Deliverables:
-  - Add the Higgs protobuf, domain, routing, backend, configuration, and generated SDK contracts.
-  - Add the immutable sidecar image definition and model verification data.
-  - Add the two-service local Compose contract and image probes.
-  - Add contract, adapter, cancellation, failure, image, and workflow tests.
-  - Remove all active Qwen3 surfaces from the source tree.
+  - Add the coordinator, its configuration, and the memory table.
+  - Add unit tests with a controlled memory reader and controlled model processes.
+  - Document the memory rules and the configuration in `README.md`.
 
   Validation:
-  - Run `make ci`.
-  - Do a test of the adapter with a controlled local HTTP service.
-  - Do a test of direct synthesis and asynchronous synthesis jobs.
-  - Do a test of defaults, explicit engine values, and rejected protobuf value `1`.
-  - Do a test of timeout, cancellation, invalid audio, model mismatch, and an unavailable sidecar.
-  - Do a test of artifacts, duration limits, progress, timelines, Silero, and Whisper.
-  - Complete one real GPU voice-clone request through Dictator and the sidecar.
-  - Scan active files for Qwen3 identifiers, dependencies, model assets, and configuration.
+  - Confirm that an idle process stops when a different model needs its memory.
+  - Confirm that an active request finishes before its process stops.
+  - Confirm that requests in the queue start in arrival order, and that a canceled request leaves the queue.
+  - Confirm that a stopped model process gives a typed error and that the next request starts a new process.
+  - Confirm that Pocket TTS, Silero, and the transcription tests pass without changes to their expected results.
 
 - [ ] [I003] (P1) Migrate the current Dictator lifecycle to the selected manifest
   Goal:
@@ -216,116 +264,126 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Run the local orchestration contract tests.
   - Run `make ci`.
 
-- [ ] [I004] (P1) {I002,I003} Add Higgs TTS 3 to the selected-application lifecycle
+- [-] [I005] (P1) {F006,I011} Verify the Higgs candidate image on `computercat`
   Goal:
-  Add the approved two-image topology to the current production manifest.
+  Show that Higgs and the other Dictator services operate correctly on the same GPU after the removal of Qwen3.
+
+  Progress:
+  - Result on 2026-12-25: `accepted`. The operator authorized a stop of the production service from 00:30 to 01:38 PST, with an interval of 4 minutes in operation.
+  - Image `sha256:cb2a90bb79540df2e89ab977002b74abe854cd836c3c215c9e2178cbcf4eb074`, 23.5 GB. GPU: NVIDIA GeForce RTX 3090, driver 580.196.07, 24124 MiB free before the test.
+  - 22 cycles sent Higgs, Pocket TTS, Silero, `large-v3` transcription, alignment, and diarization requests at the same time. All 132 requests passed, and Higgs stopped and started again 22 times.
+  - The start of Higgs took 55 s to 79 s. A voice clone took 64 s to 92 s with this start, and approximately 7 s without it.
+  - `large-v3` transcribed each of the 22 voice clones without a word error.
+  - The GPU memory after a cycle stayed at 7.2 GB to 8.3 GB. The memory of the main process returned to approximately 3 GB. Thus, the memory did not increase.
+  - The maximum values were 23594 MiB, 80 C, and 323 W. The kernel log contained no GPU error.
+  - With four permitted requests, other requests got `RESOURCE_EXHAUSTED` while a request waited for a model. The test client sent them again each second, and all passed.
+  - `scripts/test-docker-image.sh` passed with this image, including the Higgs request.
+  - After the test, the production service answered its health check and could use the GPU.
+  - The 30 s reference limit, the change of the volume filter, and the new Higgs memory requirement are newer than this image. The limit and the filter change passed a separate test on the same GPU.
 
   Requirements:
-  - Use the placement and container options that I001 approved.
-  - Declare immutable Dictator and Higgs TTS 3 image artifacts.
-  - Declare both services, placements, GPU needs, volumes, ports, health checks, and dependency order.
-  - Declare the private Higgs HTTP capability for Dictator.
-  - Keep the existing public Dictator gRPC capability and Caddy route.
-  - Add each required private value as a typed resource.
-  - Seal both images in one application release definition.
-  - Keep `docker-compose.yml` as the local orchestration contract.
+  - Use a temporary container with the candidate image on `computercat`.
+  - Get authorization from the operator for the test time. The host also operates the production service.
+  - Record the image digest, model revision, GPU, driver, and free memory.
+  - Send Higgs, Pocket TTS, Silero, transcription, alignment, and diarization requests at the same time.
+  - Use Whisper `large-v3` with the other models to cause a stop and a new start of Higgs. Do this 20 times.
+  - Compare the results with the values from I001 and I009.
+  - File each reproducible failure as a separate BugFix issue.
 
   Deliverables:
-  - Update `.mprlab/deploy/resources.yml` with the approved Higgs topology.
-  - Add one release definition for both immutable images.
-  - Add lifecycle tests for image identity, capability resolution, order, and health checks.
+  - Record the quality, latency, Higgs start time, memory, and failure results.
+  - Record `accepted` or `rejected` as the result.
 
   Validation:
-  - Run the gateway selected-manifest isolation check from the primary checkouts.
-  - Confirm that the plan contains only Dictator-owned resources.
-  - Confirm that the plan resolves the private Higgs capability.
-  - Confirm that the plan preserves the public gRPC route.
-  - Confirm that the release receipt fixture identifies both image digests.
-  - Run `make ci`.
+  - Confirm that no request fails because of GPU memory.
+  - Confirm that each request in the queue finishes or gives a typed error before its deadline.
+  - Confirm that the memory use does not increase during 100 mixed requests.
+  - Confirm that the production service operates correctly after the test.
 
-- [ ] [I005] (P1) {I004} Verify the Higgs TTS 3 candidate in a non-production environment
+- [ ] [I010] (P1) {I012} Compare deployed Higgs audio with the I001 Qwen3 audio
   Goal:
-  Prove the replacement on the non-production host that P001 identifies.
+  Let the owner confirm the quality of the deployed Higgs engine.
+  The deployed service does not contain Qwen3. Thus, use the Qwen3 recordings from I001.
 
   Requirements:
-  - Deploy the exact candidate image digests through the selected-application lifecycle.
-  - Record the host, GPU, driver, memory, storage, model, image, release, and gateway identities.
-  - Do a test of authenticated upload, synthesis, job polling, download, duration, and timeline operations.
-  - Do a test of Silero synthesis and all unchanged transcription services.
-  - Run the I001 corpus and soak workload through the public non-production route.
-  - Run the approved concurrent GPU workload.
-  - Compare all measurements with the P001 limits.
-  - File each reproducible contract failure as a separate BugFix issue.
+  - Start this issue only after I012 closes.
+  - Use the public gRPC API of the deployed service for all new audio.
+  - Use the I001 reference audio, transcripts, and passages.
+  - Keep `_scratch/I001/out` until this issue closes. It contains the Qwen3 recordings.
+  - Add dialogue, numbers, names, and one narration of ten minutes with Higgs only.
+  - Make the audio pairs equal in loudness and hide the engine names.
+  - Measure latency, real-time factor, duration, retries, and word errors for each Higgs recording.
 
   Deliverables:
-  - Record the deployment receipt and exact runtime identities.
-  - Record API, quality, performance, resource, and soak evidence.
-  - Record `accepted` or `rejected` as the final result.
+  - Add one comparison page with the audio pairs and the text.
+  - Record the preference of the owner and the measured values.
 
   Validation:
-  - Confirm that the deployed digests match the release receipt.
-  - Confirm that all authenticated API workflows pass.
-  - Confirm that every P001 limit passes.
-  - Confirm that the active containers contain no Qwen3 runtime or model asset.
-  - Confirm that each found defect has a BugFix issue.
+  - Confirm that each Higgs recording came from the deployed image.
+  - Confirm that the owner completed the listening test.
 
-- [ ] [I006] (P1) {P002} Implement the bounded Qwen3 job migration
+- [-] [I011] (P1) {F006} Remove Qwen3 from Dictator
   Goal:
-  Implement only the persisted-record action that P002 approves.
+  Higgs TTS 3 is the only voice-clone engine. Dictator contains no Qwen3 code, model, or dependency.
+
+  Context:
+  - On 2026-12-24, the owner selected Higgs and decided to retire Qwen3.
+  - F006 and this issue go into the same release. No released image contains the two engines.
+  - LLM Proxy and MediaOps select Qwen3 by its protobuf value. Their voice-clone requests fail until they select Higgs.
+  - The owner confirmed that no other person uses voice cloning through LLM Proxy.
+  - The `qwen-tts` package fixes `transformers` at 4.57.3. RuAccent, WhisperX, and pyannote also use `transformers`.
+  - The Qwen3 model uses 4.3 GB of the image.
+
+  Progress:
+  - On 2026-12-24, the removal was complete in the source.
+  - The schema revision for LLM Proxy I391 is `2f45786665c30c039be084ce57df7136a6545625`. It is a local commit on `feature/F006-higgs-tts3`. LLM Proxy can use it after its publication.
+  - The search for `qwen` also finds the reserved name in the generated binding, and the `qwen-vl-utils` package that `sglang-omni` requires.
+  - The candidate image is 23.5 GB. The production image `26.1225.10119` is 16.2 GB. The Higgs server environment adds 12.7 GB.
 
   Requirements:
-  - Use the record selection, target state, retention rule, and storage path from P002.
-  - Add a dry-run mode that changes no record.
-  - Reject records outside the approved selection.
-  - Preserve completed audio and timeline artifacts.
-  - Write a receipt with counts, record identifiers, prior states, final states, and errors.
-  - Make a repeated execution produce no additional record change.
-  - Add fixture tests for each selected and rejected record state.
+  - Remove `SYNTHESIS_ENGINE_QWEN3` from a new revision of `voice.proto`. Reserve the value `1` and the name.
+  - Do not send a request with the value `1` to Higgs. Return `INVALID_ARGUMENT`.
+  - If a request has no engine, use Higgs in each case that uses Qwen3 now. Keep Silero as the Russian default without reference audio.
+  - Remove the Qwen3 backend, session, prompt cache, configuration, environment variables, and tests.
+  - Remove `qwen-tts` and `flash-attn` from the requirements, and `sox` if no other component uses it.
+  - Add direct requirements for `transformers==4.57.3` and each other package that `qwen-tts` supplied to Dictator code.
+  - Remove the Qwen3 model from `scripts/prefetch_synthesis_models.py`, `Dockerfile.gpu`, and the image probe.
+  - Move `main.py`, the browser demo, `README.md`, and `docs/client-integration.md` to Higgs.
+  - Set `SCHEMA_COMMIT` to the new revision and record it for LLM Proxy I391. Dictator does not publish a Go SDK.
+  - Keep the Qwen3-TTS VoiceDesign credit in the Pocket TTS notice. It describes the source of the narrator voice.
 
   Deliverables:
-  - Add the bounded one-off migration command and its tests.
-  - Add the dry-run report and receipt schema.
-  - Document the exact execution and verification commands for I007.
+  - Add one change with the contract, code, image, and document updates.
+  - Record the difference in image size.
 
   Validation:
-  - Run the migration tests with production-shaped fixtures.
-  - Confirm that dry-run output matches the selected fixture records.
-  - Confirm that a second fixture run changes no record.
-  - Run `make ci`.
+  - Confirm that a search for `qwen` finds only the notice, the issue history, the changelog, and the qualification files.
+  - Confirm that a request with the value `1` returns `INVALID_ARGUMENT`.
+  - Do a test of the default engine for each combination of language and reference audio.
+  - Confirm that the Russian stress tests, WhisperX alignment, and diarization give the same results as before.
 
-- [!] [I007] (P1) {I005,I006,P002} Execute the production Higgs TTS 3 cutover
+- [ ] [I012] (P1) {I005,I391@LLMProxy} Release and deploy Higgs in Dictator and LLM Proxy
   Goal:
-  Activate the accepted replacement through one authorized production operation.
+  The production services use Higgs for voice cloning.
 
   Requirements:
-  - Use the cutover order, maintenance window, client gates, and recovery boundary from P002.
-  - Confirm that every client gate from P002 is completed.
-  - Release and publish the exact source revision that I005 accepted.
-  - Verify both published image digests before deployment.
-  - Run the I006 migration in dry-run mode.
-  - Compare the dry-run receipt with the approved P002 selection.
-  - Deploy through the selected-application gateway lifecycle.
-  - Run the authenticated production acceptance workflow.
-  - Execute the I006 migration only after runtime acceptance passes.
-  - Remove the one-off migration command after a successful migration.
-  - Record source, release, publication, deployment, image, model, gateway, and migration identities.
+  - Get authorization from the owner before each release, publish, and deploy operation.
+  - Install the verified Higgs model files in the model cache volume on `computercat` before the deployment.
+  - Confirm that the NVIDIA device list on `computercat` has no missing files. An old list stopped the service on 2026-12-24.
+  - Release and publish the image that I005 accepted.
+  - Release and publish the LLM Proxy version from I391.
+  - Deploy Dictator, and then deploy LLM Proxy immediately. Voice-clone requests fail between the two operations.
+  - If the Dictator deployment fails, deploy the last image that contains Qwen3. This is `26.1225.10119` or a later version.
+  - If the owner restores that image, also restore the previous LLM Proxy version.
 
   Deliverables:
-  - Record the sealed release and publication receipts.
-  - Record production runtime, public API, and migration acceptance evidence.
-  - Update release notes and durable operator documentation.
-  - Remove the completed one-off migration path.
+  - Record the versions, the image digest, and the deployment results.
 
   Validation:
-  - Confirm that production runs the accepted image and model identities.
-  - Confirm that authenticated upload, synthesis, job, download, duration, and timeline operations pass.
-  - Confirm that Silero and all transcription services pass.
-  - Confirm that all client gates remain completed.
-  - Confirm that the active runtime and source tree contain no Qwen3 path.
-  - Confirm that the one-off migration command no longer exists.
-
-  Blocked:
-  - The production maintenance window, credentials, and deployment authorization are not recorded.
+  - Confirm that a voice-clone request through the public gRPC API gives Higgs audio.
+  - Confirm that a voice-clone request through LLM Proxy with a voice from before the migration gives Higgs audio.
+  - Confirm that Silero, Pocket TTS, transcription, alignment, and diarization operate.
+  - Confirm that TellTale narration through LLM Proxy operates.
 
 ## Maintenance
 
@@ -344,7 +402,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Select the model and voice data from the language of the request.
   - If the client does not select an engine, keep the default engine selection.
   - Keep Qwen3 voice cloning and the Silero Russian presets available.
-  - Keep the Higgs TTS 3 work in I002 independent of Pocket TTS.
+  - Keep the Higgs TTS 3 work in F006 independent of Pocket TTS.
   - Keep the changes in Dictator. Keep TellTale playback and production activation independent of this work.
 
   Deliverables:
@@ -364,7 +422,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
 
   2. Extend the Speech v1 contract.
      - Start with a test for the new value in `SynthesisEngine`.
-     - Add `SYNTHESIS_ENGINE_POCKET_TTS = 4` to a new revision of `voice.proto`. Keep value `3` for Higgs in I002.
+     - Add `SYNTHESIS_ENGINE_POCKET_TTS = 4` to a new revision of `voice.proto`. Keep value `3` for Higgs in F006.
      - Set `SCHEMA_COMMIT` in `scripts/generate_grpc_stubs.py` to the revision with the complete schema set.
      - Regenerate the Python bindings with `make proto`.
      - Add the narrator to `ListSynthesisVoices` for each language with `voice_id = "narrator"` and `requires_reference_audio = false`.
@@ -569,7 +627,6 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - This is a new alignment language capability. Existing Bulgarian diarization does not provide forced alignment.
   - This issue record authorizes no new provider request, release, or deployment during diagnosis.
 
-
 - [x] [F002] (P1) Publish the current Go SDK through the application lifecycle.
   Goal:
   Publish the current Dictator Go SDK through the canonical automated lifecycle.
@@ -633,6 +690,121 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Logs: `/tmp/dictator-f070-v463-release.log`, `/tmp/dictator-f070-v463-publish.log`, and `/tmp/dictator-f070-v112-released-sdk.log`.
   - The existing Governor findings remain unchanged. F003 is restored with its original patch.
 
+- [-] [F007] (P1) {P001,I001,I009,F006,I011,I005,I391@LLMProxy,I012,I010,I087@MediaOps} Umbrella: replace Qwen3 with Higgs TTS 3
+  Goal:
+  Track all work that is necessary to finish the change from Qwen3 to Higgs in Dictator and its clients.
+  This issue contains no implementation. Each step has its own issue.
+
+  Decisions (2026-12-24):
+  - The owner selected Higgs after the I001 listening test and decided to retire Qwen3.
+  - The owner uses Higgs only for personal experiments and creative work. P001 records the license limits.
+  - No other person uses voice cloning through LLM Proxy. Thus, the removal of Qwen3 has no effect on other persons.
+
+  Execution:
+  1. P001: Decide the license. Complete.
+  2. I001: Qualify Higgs on the `computercat` GPU. Complete, with the result `approved`.
+  3. I009: Control GPU memory.
+  4. F006: Add Higgs as the voice-clone engine.
+  5. I011: Remove Qwen3 in the same release.
+  6. I005: Verify the candidate image with all Dictator models.
+  7. LLM Proxy I391: Replace `qwen3-tts` with Higgs. It can start when I011 records the schema revision, in parallel with I005.
+  8. I012: Release and deploy Dictator and LLM Proxy after the owner authorizes each operation.
+  9. I010: Compare the deployed Higgs audio with the I001 Qwen3 audio.
+  10. MediaOps I087: Move the Dictator calls of MediaOps to LLM Proxy.
+  - MediaOps I087 does not block I012. MediaOps voice cloning stops at I012 and starts again when I087 closes.
+  - LLM Proxy F072, B258, and F042 are prerequisites of MediaOps I087.
+  - P003 and F001 add expressive controls. They are not necessary to close this issue.
+
+  Progress:
+  - On 2026-12-24, steps 3, 4, and 5 were complete in the source. Their GPU measurements and image checks are open.
+  - The GPU of `computercat` stopped during the tests on 2026-12-24 and recovered after a power-off. The memory measurements and a real voice clone passed. I009 and F006 contain the results.
+  - On 2026-12-25, I005 gave the result `accepted`. The branch `feature/F006-higgs-tts3` contains the source. The next operations are the merge of its pull request, LLM Proxy I391, and I012.
+
+  Deliverables:
+  - Keep the state of each step current in this issue.
+
+  Validation:
+  - Confirm that each dependency is closed.
+  - Confirm that voice cloning operates through LLM Proxy and MediaOps for the owner.
+
+- [-] [F006] (P1) {P001,I001,I009} Add Higgs TTS 3 as a speech engine
+  Goal:
+  Clients can select Higgs TTS 3 for voice cloning. Silero and Pocket TTS do not change.
+  I011 removes Qwen3 and changes the default engine in the same release. Do not add code for changes between Qwen3 and Higgs.
+
+  Progress:
+  - On 2026-12-24, the contract, model process, preparation script, backend, configuration, and documents were complete in the source.
+  - The unit tests and the gRPC integration tests pass with a controlled model server.
+  - The GPU image build passes. In this image, the preparation script installs the model and starts the server in 3 minutes and 48 seconds.
+  - On 2026-12-24, a real voice-clone request through gRPC passed. The first request took 70 s, and 64 s of this time was the model start.
+  - With a 1 GiB `kv_cache_bytes`, Higgs used 13522 MiB and could not load after Whisper `large-v3` (261 MiB missing). With 512 MiB, it used 12944 MiB and spoke 139 s of audio beside `large-v3`. The default is now 512 MiB.
+  - The GPU memory increases with the reference clip. One short passage used 12650 MiB with a 14 s clip, 14554 MiB with 56 s, and 18056 MiB with 84 s. These values include 265 MiB of the main process.
+  - The 512 MiB cache contains 3639 tokens for the clip and the speech. Thus, the server refused a long passage with a 70 s clip and each passage with a 99 s clip.
+  - Dictator now accepts a maximum of 30 s and returns `dictator.synthesis.higgs_tts3.reference_audio_too_long` for longer clips. With a 30 s clip and 143 s of speech, Higgs used 13881 MiB. This is its new memory requirement.
+  - With this requirement, Higgs and Whisper `large-v3` do not stay in memory together. Dictator unloads one of them.
+  - On 2026-12-25, the owner preferred a Higgs recording without `dynaudnorm`. Higgs speech now has one gain. In two passages of 139 s and 143 s, the volume of the chunks changed by a maximum of 1 dB.
+
+  Requirements:
+  1. Extend the Speech v1 contract.
+     - Add `SYNTHESIS_ENGINE_HIGGS_TTS3 = 3` to a new revision of `voice.proto`. Value `3` is reserved for Higgs.
+     - Keep values `1`, `2`, and `4` without changes.
+     - Set `SCHEMA_COMMIT` in `scripts/generate_grpc_stubs.py` to that revision.
+     - Regenerate the Python bindings with `make proto`.
+     - Add `HIGGS_TTS3 = "higgs_tts3"` to `SynthesisEngine`.
+     - In this issue, use Higgs only for requests with `synthesis_engine = SYNTHESIS_ENGINE_HIGGS_TTS3`.
+     - Require `speaker_artifact_id` and `speaker_transcript_text`.
+     - Accept only the languages in the model card of the pinned revision. They include the 11 Qwen3 languages and Bulgarian.
+     - Reject SSML, `preset_speaker`, and Higgs control tokens with `INVALID_ARGUMENT`. F001 adds the control tokens.
+     - Use the same rules for `SynthesizeSpeech` and `SubmitSynthesizeSpeechJob`.
+
+  2. Add the model process.
+     - Install `sglang-omni` in a second Python environment in `Dockerfile.gpu`. Keep the Dictator environment without changes.
+     - Add the compiler, the CUDA paths, and the library links from the I001 report.
+     - Compile the GPU code before the first client request. The first start took 226 s to 353 s in I001.
+     - Start `sgl-omni serve` as a child process of Dictator on a loopback port.
+     - Use the server options from I001. Do a test of `kv_cache_bytes` to make the cache size constant when other models use the GPU.
+     - Get a lease from the I009 coordinator before the start.
+     - Accept requests only after the server is ready and gives the correct model name.
+     - Stop the complete process group. Remove all its child processes.
+     - Do not use a second container. Dictator cannot stop a different container to release its memory.
+
+  3. Install the model files.
+     - Add a preparation script for the pinned revision. Store the files in the model cache volume.
+     - Verify the SHA-256 value of the model before the server starts.
+     - Do not download the model during a client request.
+     - Keep the model out of the container image, as P001 specifies.
+     - If the model is missing or damaged, return a typed error and keep the other engines available.
+
+  4. Add `HiggsTTS3Backend` and its session.
+     - Put the code in `dictator/synthesis/higgs`. Register the backend in `build_synthesis_backends`.
+     - Use the `SynthesisBackend` and `SynthesisSession` interfaces.
+     - Send one `POST /v1/audio/speech` request for each chunk.
+     - Send `input`, `ref_audio`, `ref_text`, `response_format`, `seed`, and the sampling values.
+     - Send the reference audio as a data URL. Do not give the server access to artifact files.
+     - Keep each chunk at or below 400 characters. In I001, longer chunks lost text.
+     - Use the temperature 1.0 and `top_k` 50. In I001, the temperature 0.8 frequently caused long silence.
+     - Refuse a chunk that reaches the `max_new_tokens` limit or has more than 2 s of silence.
+     - Then use a new seed, with a maximum of four attempts for each chunk.
+     - If all attempts fail, return an error. Do not return incomplete speech.
+     - Verify that each response is a 24 kHz mono 16-bit WAV file.
+     - Close the server request after a cancellation or a deadline.
+     - Keep text, transcripts, and reference audio out of the logs.
+
+  Deliverables:
+  - Add the contract, model process, preparation script, backend, and configuration.
+  - Add unit tests and gRPC integration tests with a controlled HTTP server.
+  - Add Higgs to the CLI, the browser demo, `README.md`, and `docs/client-integration.md`.
+  - Add the license notice and the credit text from `.mprlab/HIGGS_TTS3_ADOPTION.md`.
+
+  Validation:
+  - Confirm that requests without an engine use the same engines as before.
+  - Confirm that Silero and Pocket TTS tests pass without changes to their expected results.
+  - Do a test of each rejected input and its error code.
+  - Do a test of cancellation, a deadline, a stopped server, invalid audio, and a missing model.
+  - Confirm that an idle Higgs process stops when a different model needs memory, and that Higgs can start again.
+  - Complete one real voice-clone request on a GPU through the gRPC API.
+  - Build the GPU image, run `scripts/test-docker-image.sh`, and record the increase in image size.
+
 - [ ] [F001] (P2) {I005,P003} Add explicit Higgs expressive speech controls
   Goal:
   Add the public control format that P003 defines.
@@ -662,65 +834,20 @@ Format: `- [ ] [B042] (P1) {I007} Title`
 
 Planning issues do not authorize implementation.
 
-- [ ] [P001] (P1) Approve the Higgs TTS 3 adoption contract
+- [x] [P001] (P1) Decide the license for Higgs TTS 3 use
   Goal:
-  Provide all fixed inputs for a reproducible Higgs TTS 3 qualification.
+  Record if Dictator can operate Higgs TTS 3, and under which conditions.
 
-  Requirements:
-  - Record the decision owner and source for each model, code, and data license conclusion.
-  - Decide production hosting, image distribution, model distribution, attribution, and voice-cloning use.
-  - Record the approved test host and its GPU, driver, CUDA, CPU, memory, and storage values.
-  - Record the approved production placement and gateway-supported container options.
-  - Pin the model, serving runtime, source, dependency, base image, and container revisions.
-  - Record the SHA-256 value for each model and distributable artifact.
-  - Define the sidecar HTTP request, response, health, identity, timeout, cancellation, and error contracts.
-  - Define sampling, text, reference-audio, and global inflight limits.
-  - Define the consented corpus, languages, workloads, sample count, and concurrency.
-  - Define numeric limits for quality, latency, real-time factor, memory, startup, and failure rate.
-  - Define the non-production host and its deployment authorization.
-  - Select `approved` or `rejected` for qualification work.
-
-  Deliverables:
-  - Add `.mprlab/HIGGS_TTS3_ADOPTION.md` with all decisions and source evidence.
-  - Add a machine-readable qualification contract without private audio or credentials.
-  - Record each decision owner, decision date, source revision, and source location.
-
-  Validation:
-  - Confirm that every required field contains one value and no placeholder.
-  - Confirm that every limit has a number, unit, sample size, and aggregation rule.
-  - Confirm that every revision and model artifact has an immutable identity.
-  - Confirm that the corpus records consent provenance without private audio.
-  - Confirm that the selected topology uses current gateway container fields.
-
-- [ ] [P002] (P1) {I005} Produce the production cutover plan
-  Goal:
-  Provide the owner-approved inputs for the production operation.
-
-  Requirements:
-  - Start this issue only when I005 records `accepted`.
-  - Inventory each client that sends an explicit Qwen3 engine value.
-  - Record one repository, owner, update issue, validation command, and completion gate for each client.
-  - Inventory each persisted Qwen3 job state on the production target.
-  - Decide the selected records, target state, retention rule, and storage path for one migration.
-  - Define the migration dry run, receipt, stop condition, and verification commands.
-  - Define the release revision, maintenance window, deployment owner, and credential owner.
-  - Define predeployment, deployment, postdeployment, and recovery gates.
-  - Define the exact authority that can approve production activation.
-
-  Deliverables:
-  - Add one cutover plan with the complete client inventory and operation order.
-  - Add the approved one-off migration specification.
-  - Record all owners, commands, gates, receipts, and stop conditions.
-
-  Validation:
-  - Confirm that each client has a completed update gate or no Qwen3 dependency.
-  - Confirm that the migration specification selects a bounded record set.
-  - Confirm that no step requires an unrecorded value or decision.
-  - Confirm that each production action has an owner and evidence requirement.
+  Resolution:
+  - On 2026-12-24, the owner limited the use to personal experiments and personal creative works.
+  - A commercial license is not necessary for these uses. F006 is approved.
+  - `.mprlab/HIGGS_TTS3_ADOPTION.md` records the uses, the credit text, the limits, and the sources.
+  - Higgs stays out of each offering that other persons can use.
+  - The model files stay out of the container image.
 
 - [ ] [P003] (P2) {I001} Define the Higgs expressive control contract
   Goal:
-  Provide all fixed inputs for F001 without a change to the baseline replacement.
+  Provide all fixed inputs for F001 without a change to the F006 baseline.
 
   Requirements:
   - Use the exact model revision that I001 approves.

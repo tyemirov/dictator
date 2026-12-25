@@ -420,7 +420,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
         self.assertFalse(voices[0].requires_reference_audio)
         self.assertEqual(
             servicer.ListSynthesisVoices(
-                voice_pb2.ListSynthesisVoicesRequest(synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3),
+                voice_pb2.ListSynthesisVoicesRequest(synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3),
                 FakeContext(metadata=(("x-dictator-token", "secret"),)),
             ).voices,
             [],
@@ -447,7 +447,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
             FakeContext(metadata=(("x-dictator-token", "secret"),)),
         ).voices
         self.assertEqual([voice.is_default for voice in default_voices], [False, True, False, False, False])
-        self.assertEqual(servicer._resolve_synthesis_engine(voice_pb2.SYNTHESIS_ENGINE_QWEN3), SynthesisEngine.QWEN3)
+        self.assertEqual(servicer._resolve_synthesis_engine(voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3), SynthesisEngine.HIGGS_TTS3)
         self.assertEqual(
             servicer._resolve_synthesis_engine(voice_pb2.SYNTHESIS_ENGINE_SILERO_RU),
             SynthesisEngine.SILERO_RU,
@@ -462,7 +462,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
                 "ru-RU",
                 speaker_artifact_id="speaker-1",
             ),
-            SynthesisEngine.QWEN3,
+            SynthesisEngine.HIGGS_TTS3,
         )
         self.assertEqual(
             servicer._resolve_synthesis_engine(
@@ -470,18 +470,20 @@ class GrpcServicesUnitTests(unittest.TestCase):
                 "ru-RU",
                 speaker_transcript_text="reference text",
             ),
-            SynthesisEngine.QWEN3,
+            SynthesisEngine.HIGGS_TTS3,
         )
         self.assertEqual(
             servicer._resolve_synthesis_engine(voice_pb2.SYNTHESIS_ENGINE_UNSPECIFIED, "en"),
-            SynthesisEngine.QWEN3,
+            SynthesisEngine.HIGGS_TTS3,
         )
         with self.assertRaisesRegex(ValidationError, "synthesis_engine must be"):
             servicer._resolve_synthesis_engine(99)
+        with self.assertRaisesRegex(ValidationError, "synthesis_engine must be"):
+            servicer._resolve_synthesis_engine(1)  # The retired value.
         self.assertEqual(
             servicer._resolve_synthesis_audio_format(
                 voice_pb2.SynthesizeSpeechRequest(audio_format=common_pb2.AudioFormat(sample_rate_hz=24000)),
-                SynthesisEngine.QWEN3,
+                SynthesisEngine.HIGGS_TTS3,
             ),
             DEFAULT_SYNTHESIS_AUDIO_FORMAT,
         )
@@ -496,7 +498,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
         self.assertEqual(
             servicer._resolve_synthesis_audio_format(
                 voice_pb2.SynthesizeSpeechRequest(audio_format=common_pb2.AudioFormat(sample_rate_hz=44100)),
-                SynthesisEngine.QWEN3,
+                SynthesisEngine.HIGGS_TTS3,
             ).sample_rate_hz,
             44100,
         )
@@ -561,14 +563,14 @@ class GrpcServicesUnitTests(unittest.TestCase):
                 voice_pb2.SynthesizeSpeechRequest(
                     speaker_artifact_id=self.audio_record.artifact_id,
                     text="hello",
-                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
                     audio_format=common_pb2.AudioFormat(sample_rate_hz=-48000),
                 ),
                 FakeContext(metadata=(("x-dictator-token", "secret"),)),
             )
 
         fake_ffmpeg_module = types.ModuleType("dictator.audio.ffmpeg_ops")
-        fake_ffmpeg_module.concat_normalise = lambda inputs, dst, cap, target_sample_rate=0, level_volume=True: dst.write_bytes(b"wav")
+        fake_ffmpeg_module.concat_normalise = lambda inputs, dst, cap, *, target_sample_rate, level_volume: dst.write_bytes(b"wav")
         cleanup_calls = []
         fake_synthesis_service = types.ModuleType("dictator.synthesis.service")
         fake_synthesis_service.cleanup_synthesis_result = lambda result: cleanup_calls.append(result)
@@ -584,7 +586,8 @@ class GrpcServicesUnitTests(unittest.TestCase):
                     speaker_artifact_id=self.audio_record.artifact_id,
                     text_artifact_id=self.text_record.artifact_id,
                     include_timeline=False,
-                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
+                    speaker_transcript_text="reference text",
                 ),
                 FakeContext(metadata=(("x-dictator-token", "secret"),)),
             )
@@ -616,7 +619,8 @@ class GrpcServicesUnitTests(unittest.TestCase):
                     speaker_artifact_id=self.audio_record.artifact_id,
                     text="hello",
                     include_timeline=True,
-                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
+                    speaker_transcript_text="reference text",
                 ),
                 FakeContext(metadata=(("x-dictator-token", "secret"),)),
             )
@@ -681,8 +685,22 @@ class GrpcServicesUnitTests(unittest.TestCase):
                 ),
                 FakeContext(metadata=(("x-dictator-token", "secret"),)),
             )
-        self.assertEqual(self.runtime.synthesis_service.calls[-1].engine, SynthesisEngine.QWEN3)
+        self.assertEqual(self.runtime.synthesis_service.calls[-1].engine, SynthesisEngine.HIGGS_TTS3)
         self.assertEqual(self.runtime.synthesis_service.calls[-1].speaker_artifact_id, self.audio_record.artifact_id)
+
+    def test_the_default_engine_for_each_language_and_reference(self):
+        servicer = VoiceServiceServicer(self.context)
+        references = ({}, {"speaker_artifact_id": "speaker-1"}, {"speaker_transcript_text": "reference text"})
+        for language_code in ("", "en", "fr", "bg", "ru", "ru-RU"):
+            for reference in references:
+                silero = language_code.startswith("ru") and not reference
+                with self.subTest(language_code=language_code, reference=reference):
+                    self.assertEqual(
+                        servicer._resolve_synthesis_engine(
+                            voice_pb2.SYNTHESIS_ENGINE_UNSPECIFIED, language_code, **reference
+                        ),
+                        SynthesisEngine.SILERO_RU if silero else SynthesisEngine.HIGGS_TTS3,
+                    )
 
     def test_voice_servicer_job_submission_and_lookup(self):
         audio_record = self.context.artifact_store.write_artifact([b"wav"], filename="result.wav", media_type="audio/wav")
@@ -690,7 +708,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
             SynthesisJobRecord(
                 job_id="job-1",
                 state=SynthesisJobState.SUCCEEDED,
-                engine="qwen3",
+                engine="higgs_tts3",
                 language_code="en",
                 include_timeline=True,
                 speaker_artifact_id=self.audio_record.artifact_id,
@@ -720,7 +738,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
                 speaker_artifact_id=self.audio_record.artifact_id,
                 text="hello world",
                 include_timeline=True,
-                synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+                synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
                 speaker_transcript_text="sample transcript",
             ),
             FakeContext(metadata=(("x-dictator-token", "secret"),)),
@@ -745,7 +763,8 @@ class GrpcServicesUnitTests(unittest.TestCase):
                 voice_pb2.SynthesizeSpeechRequest(
                     speaker_artifact_id=self.audio_record.artifact_id,
                     text="hello",
-                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+                    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
+                    speaker_transcript_text="reference text",
                 ),
                 FakeContext(metadata=(("x-dictator-token", "secret"),)),
             )
@@ -762,7 +781,7 @@ class GrpcServicesUnitTests(unittest.TestCase):
             SynthesisJobRecord(
                 job_id="job-1",
                 state=SynthesisJobState.QUEUED,
-                engine="qwen3",
+                engine="higgs_tts3",
                 language_code="en",
                 include_timeline=False,
                 speaker_artifact_id=self.audio_record.artifact_id,

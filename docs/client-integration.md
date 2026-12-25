@@ -336,8 +336,9 @@ Important arguments:
 
 Rules:
 
-- omitted `synthesis_engine` resolves to Qwen3 when reference-speaker fields are supplied; otherwise it resolves to Silero Russian TTS for `language_code=ru*` and Qwen3 for other languages
-- Qwen3 voice cloning requires `speaker_artifact_id` and `speaker_transcript_text`
+- omitted `synthesis_engine` resolves to Higgs TTS 3 when reference-speaker fields are supplied; otherwise it resolves to Silero Russian TTS for `language_code=ru*` and Higgs TTS 3 for other languages
+- Higgs TTS 3 voice cloning requires `speaker_artifact_id` and `speaker_transcript_text`. See [Higgs TTS 3](#higgs-tts-3).
+- `synthesis_engine` value `1` is retired. The service rejects it with `INVALID_ARGUMENT`.
 - Silero Russian TTS uses preset speakers returned by `list_synthesis_voices(...)`, defaults to `baya`, and currently accepts `aidar`, `baya`, `kseniya`, `eugene`, or `xenia`
 - Silero Russian TTS accepts SSML text with `<speak>`, `<break>`, `<prosody>`, `<p>`, and `<s>`; SSML can be requested explicitly with `text_format=SYNTHESIS_TEXT_FORMAT_SSML`, and omitted text format auto-detects a `<speak>` root for Silero only
 - The spoken text of one Silero SSML request can have a maximum of 600 characters. Longer plain text is divided automatically.
@@ -345,7 +346,7 @@ Rules:
 - set exactly one of `text` or `text_artifact_id`
 - after a client cancels, or the deadline of a direct request passes, synthesis stops before the next chunk. The service removes the incomplete output.
 - omitted `audio_format` resolves to WAV / PCM signed 16-bit little-endian / 24000 Hz / mono / 16-bit
-- Qwen3, Silero Russian TTS, and Pocket TTS accept a positive `audio_format.sample_rate_hz`; generated chunks are resampled to the requested output rate
+- Higgs TTS 3, Silero Russian TTS, and Pocket TTS accept a positive `audio_format.sample_rate_hz`; generated chunks are resampled to the requested output rate
 - unsupported requested output formats fail validation instead of silently returning another format
 
 Result:
@@ -431,6 +432,22 @@ result = client.synthesize(
 )
 print(result.audio_artifact_id)
 ```
+
+#### Higgs TTS 3
+
+Higgs TTS 3 speaks a text with the voice of a reference recording. Set `synthesis_engine` to `SYNTHESIS_ENGINE_HIGGS_TTS3`.
+
+- `speaker_artifact_id` names the uploaded reference recording. `speaker_transcript_text` contains its exact words.
+- The reference recording has a maximum duration of 30 seconds. Its transcript must contain only the words in this recording.
+- `language_code` accepts the languages of the model card. An empty value means English.
+- The text and the transcript must be plain text. The service rejects SSML, `preset_speaker`, and control tokens such as `<|emotion:anger|>`.
+- The first request after a start of the model server takes 78 s to 95 s more. Use `submit_synthesize_job(...)` for these requests.
+
+The service returns `INVALID_ARGUMENT` for a request that breaks these rules.
+A missing or damaged model, or insufficient GPU memory, gives `FAILED_PRECONDITION`. Speech that is not complete after four attempts gives `INTERNAL`.
+The `x-dictator-error-code` trailer contains the exact cause.
+
+Use only voices with the recorded consent of the speaker. Read the [conditions of use](../dictator/synthesis/higgs/NOTICE.md).
 
 #### Pocket TTS
 
