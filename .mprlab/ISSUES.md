@@ -2,6 +2,7 @@
 
 [repo:LLMProxy]: https://github.com/tyemirov/llm-proxy
 [repo:MediaOps]: https://github.com/MarcoPoloResearchLab/MediaOps
+[repo:CreativeDirector]: https://github.com/MarcoPoloResearchLab/CreativeDirector
 
 Entries record newly discovered requests or changes.
 
@@ -443,6 +444,63 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Confirm that a voice-clone request through LLM Proxy with a voice from before the migration gives Higgs audio.
   - Confirm that Silero, Pocket TTS, transcription, alignment, and diarization operate.
   - Confirm that TellTale narration through LLM Proxy operates.
+
+- [ ] [I013] (P2) {I392@LLMProxy,I109@MediaOps,I019@CreativeDirector} Remove Silero from Dictator and keep Pocket TTS
+  Goal:
+  Dictator has two speech engines. Higgs TTS 3 clones voices, and Pocket TTS supplies the built-in narrator.
+  Dictator contains no Silero speech code, model, or configuration.
+
+  Decision (2026-12-25):
+  - The owner decided to remove Silero and to keep Pocket TTS.
+  - Higgs can do the work of Silero for the creative works of the owner.
+  - Higgs cannot replace Pocket TTS. TellTale narrates with Pocket TTS for other persons, and P001 keeps Higgs out of such services.
+
+  Context:
+  - On 2026-12-25, the production artifact store contained timelines of 16 Higgs, 7 Pocket TTS, and 3 Qwen3 recordings. It contained none of Silero.
+  - Silero is the default engine for a Russian request with no engine and no reference audio.
+  - Only Silero accepts SSML, stress marks with `+`, and more than one preset voice.
+  - LLM Proxy offers the model `silero-ru`. It is the default Dictator speech model there.
+  - MediaOps sends requests to Silero with the model name `silero_ru`.
+  - Creative Director writes the file `performance/silero.ssml` for each narration. No project was found that makes audio from this file.
+  - TellTale selects `pocket-tts` by name. Thus, this change does not affect it.
+  - The package `silero-vad` in `requirements-higgs.txt` finds speech in audio. It is not the Silero speech engine and stays.
+
+  Execution:
+  1. LLM Proxy I392: Remove `silero-ru` and move each saved default that selects it.
+  2. MediaOps I109: Remove `silero_ru` and its preset voices.
+  3. Creative Director I019: Remove the Silero SSML file from narration preparation.
+  4. Release and deploy LLM Proxy and MediaOps after the owner authorizes each operation. The Dictator release must come after them, because their Silero requests fail with it.
+  5. I013: Remove Silero from Dictator and record the schema revision.
+  6. Release and deploy Dictator after the owner authorizes each operation.
+  7. LLM Proxy I393: Use the new schema revision. It can start when step 5 records the revision.
+  - Steps 1 to 3 do not depend on each other.
+  - Record the state of each step in this issue.
+
+  Requirements:
+  - Remove `SYNTHESIS_ENGINE_SILERO_RU` from a new revision of `voice.proto`. Reserve the value `2` and the name.
+  - Remove `SYNTHESIS_TEXT_FORMAT_SSML` from the same revision. Reserve the value `2` and the name. Keep the `text_format` field, because F001 adds a value to it.
+  - Return `INVALID_ARGUMENT` for a request with one of the removed values. Do not send it to a different engine.
+  - Use Higgs for each request with no engine, in all languages. Without reference audio, the request gets the current Higgs error for a missing `speaker_artifact_id`.
+  - Do not select Pocket TTS as a default. A request must name it, as F005 specifies.
+  - Reject SSML in the text of Higgs and Pocket TTS requests, as now.
+  - Remove the Silero voices from `ListSynthesisVoices`. Keep the four Pocket TTS narrators.
+  - Remove the Silero backend, session, SSML code, stress-mark code, audio format, and `DICTATOR_SILERO_RU_*` variables.
+  - Remove the `dynaudnorm` filter. Only Silero output uses it.
+  - Remove Silero from the GPU memory requirements, `scripts/measure_gpu_memory.py`, `scripts/prefetch_synthesis_models.py`, `Dockerfile.gpu`, and the image probe.
+  - Set `SCHEMA_COMMIT` to the new revision and record it for the client issues. Use a merge commit for the pull request.
+  - Update `README.md`, `docs/client-integration.md`, and the changelog.
+
+  Deliverables:
+  - Add one change with the contract, code, image, test, and document updates.
+  - Record the schema revision in this issue.
+
+  Validation:
+  - Use `make proto-check` to verify the bindings.
+  - Do a test of the default engine for each combination of language and reference audio.
+  - Do a gRPC test of the two removed values, for a direct request and for a job. Confirm `INVALID_ARGUMENT` and that no job starts.
+  - Do a gRPC test of `ListSynthesisVoices` without a filter and with the Russian filter.
+  - Confirm that the Pocket TTS and Higgs unit tests and their gRPC integration tests pass.
+  - Search for `silero` in the repository. Confirm that it finds only the issue history, the changelog, `silero-vad`, and the reserved name in the generated binding.
 
 ## Maintenance
 
