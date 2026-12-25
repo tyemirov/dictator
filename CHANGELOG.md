@@ -22,6 +22,7 @@
 - Removed the release tag workflow and its reusable test job. FWD selects and creates release tags and runs `make ci`.
 
 ### Bug Fixes 🐛
+- Added 0.5 seconds of silence to the end of the Higgs TTS 3 reference recording. After a recording with a short silence at its end, Higgs lost the first word of some chunks.
 - Stopped synthesis with each engine after a cancellation, or after the deadline of a direct request. The service removes the incomplete output.
 - Decreased the Silero chunk limit from 900 to 600 characters. Silero failed when a chunk gave more than 62.5 seconds of speech. The limit also applies to the spoken text of one SSML request.
 - Changed synchronous diarization to return a typed job-required gRPC status before the hosted proxy deadline.

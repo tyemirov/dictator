@@ -173,6 +173,10 @@ class SessionTests(unittest.TestCase):
         self.assertTrue(reference.startswith(prefix))
         with wave.open(io.BytesIO(base64.b64decode(reference[len(prefix) :]))) as recording:
             self.assertEqual((recording.getframerate(), recording.getnchannels()), (24_000, 1))
+            samples = np.frombuffer(recording.readframes(recording.getnframes()), dtype="<i2")
+        self.assertEqual(len(samples), 36_000)
+        self.assertGreater(np.abs(samples[23_000:24_000]).max(), 0)
+        self.assertFalse(samples[24_000:].any(), "the reference must end with 0.5 s of silence")
 
     def test_a_defect_gives_a_new_attempt_with_the_next_seed(self):
         session = self.backend().open_session(self.request())

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from concurrent.futures import Future, wait
 from functools import partial
+import io
 import logging
 import os
 from pathlib import Path
@@ -32,6 +33,9 @@ FIRST_SEED = 626
 SPEECH_ATTEMPTS = 4
 # The GPU memory of the server increases with the reference, and the memory requirement is measured at this duration.
 MAXIMUM_REFERENCE_SECONDS = 30
+# After references that end 0.2 s after the last word, the model started 11 of 20 chunks in the middle of a sound and
+# lost the first word of 5 chunks. With this added silence, it started all 20 chunks correctly (B004).
+REFERENCE_END_SILENCE_SECONDS = 0.5
 
 
 class SpeechServer(Protocol):
@@ -59,7 +63,10 @@ def start_server(executable: Path, model_directory: Path, cache_directory: Path,
 
 
 def reference_data_url(path: Path) -> str:
-    """Convert the reference audio to 24 kHz mono WAV. The server gets no access to the artifact file."""
+    """Convert the reference audio to 24 kHz mono WAV and add silence to its end.
+
+    The server gets no access to the artifact file.
+    """
     import ffmpeg
 
     from dictator.audio.ffmpeg_ops import audio_to_wav
@@ -74,14 +81,21 @@ def reference_data_url(path: Path) -> str:
                 "higgs_tts3 cannot read the reference audio of speaker_artifact_id",
             ) from exc
         with wave.open(str(wav_path)) as recording:
-            seconds = recording.getnframes() / recording.getframerate()
+            audio_format = recording.getparams()
+            speech = recording.readframes(audio_format.nframes)
+        seconds = audio_format.nframes / audio_format.framerate
         if seconds > MAXIMUM_REFERENCE_SECONDS:
             raise ValidationError(
                 "dictator.synthesis.higgs_tts3.reference_audio_too_long",
                 f"the reference audio of speaker_artifact_id has {seconds:.1f} s, "
                 f"and higgs_tts3 accepts a maximum of {MAXIMUM_REFERENCE_SECONDS} s",
             )
-        return "data:audio/wav;base64," + base64.b64encode(wav_path.read_bytes()).decode()
+    silence = bytes(int(audio_format.framerate * REFERENCE_END_SILENCE_SECONDS) * audio_format.sampwidth)
+    reference = io.BytesIO()
+    with wave.open(reference, "wb") as recording:
+        recording.setparams(audio_format)
+        recording.writeframes(speech + silence)
+    return "data:audio/wav;base64," + base64.b64encode(reference.getvalue()).decode()
 
 
 class HiggsTTS3Session:

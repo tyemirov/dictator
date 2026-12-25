@@ -14,6 +14,30 @@ Format: `- [ ] [B042] (P1) {I007} Title`
 
 ## BugFixes
 
+- [x] [B004] (P1) Keep the first word of each Higgs chunk
+  Goal:
+  Higgs speech contains the first word of each chunk for each valid reference recording.
+
+  Requirements:
+  - Add 0.5 s of silence to the end of the reference audio that Dictator sends to the Higgs server.
+  - Keep the 30 s limit for the recording that the client uploads.
+
+  Cause:
+  - Higgs can start its speech in the middle of a sound when the reference ends immediately after its last word. Dictator and `sglang-omni` do not remove audio from the start of a chunk.
+  - On 2026-12-25, two narrator voices read an English story of 10 chunks with candidate image 2 on `computercat`. Both references had approximately 0.2 s of silence at the end.
+
+  | Added silence of 0.5 s | Chunks with an abrupt start | Chunks without the word "But" |
+  | --- | --- | --- |
+  | None | 11 of 20 | 5 of 20 |
+  | Before the speech | 7 of 20 | 3 of 20 |
+  | After the speech | 0 of 20 | 0 of 20 |
+  | Before and after the speech | 0 of 20 | 0 of 20 |
+
+  Validation:
+  - The unit test of the session failed before the change and passed after it. It reads the reference that the server receives.
+  - The tests of the Higgs engine and the Higgs server passed.
+  - The GPU readings used recordings that already contained the silence. I012 checks the new image with a recording that does not contain it. Other languages are not tested.
+
 - [x] [B003] (P1) Install FFmpeg for real audio acceptance in hosted CI.
   Goal:
   Supply the audio decoder required by the canonical public gRPC tests.
@@ -173,7 +197,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Confirm that each result is a 24 kHz mono WAV file with the complete text.
   - Confirm that the user listened to the audio pairs and accepted the quality.
 
-- [-] [I009] (P1) Control GPU memory for Higgs and the other Dictator models
+- [x] [I009] (P1) Control GPU memory for Higgs and the other Dictator models
   Goal:
   Let Dictator stop an idle Higgs process when a different model needs its GPU memory.
   F006 requires this change.
@@ -264,7 +288,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Run the local orchestration contract tests.
   - Run `make ci`.
 
-- [-] [I005] (P1) {F006,I011} Verify the Higgs candidate image on `computercat`
+- [x] [I005] (P1) {F006,I011} Verify the Higgs candidate image on `computercat`
   Goal:
   Show that Higgs and the other Dictator services operate correctly on the same GPU after the removal of Qwen3.
 
@@ -322,7 +346,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Confirm that each Higgs recording came from the deployed image.
   - Confirm that the owner completed the listening test.
 
-- [-] [I011] (P1) {F006} Remove Qwen3 from Dictator
+- [x] [I011] (P1) {F006} Remove Qwen3 from Dictator
   Goal:
   Higgs TTS 3 is the only voice-clone engine. Dictator contains no Qwen3 code, model, or dependency.
 
@@ -336,7 +360,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
 
   Progress:
   - On 2026-12-24, the removal was complete in the source.
-  - The schema revision for LLM Proxy I391 is `2f45786665c30c039be084ce57df7136a6545625`. It is a local commit on `feature/F006-higgs-tts3`. LLM Proxy can use it after its publication.
+  - The schema revision for LLM Proxy I391 is `2f45786665c30c039be084ce57df7136a6545625`. It is on `master` since the merge of pull request 93 on 2026-12-25.
   - The search for `qwen` also finds the reserved name in the generated binding, and the `qwen-vl-utils` package that `sglang-omni` requires.
   - The candidate image is 23.5 GB. The production image `26.1225.10119` is 16.2 GB. The Higgs server environment adds 12.7 GB.
 
@@ -362,7 +386,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Do a test of the default engine for each combination of language and reference audio.
   - Confirm that the Russian stress tests, WhisperX alignment, and diarization give the same results as before.
 
-- [ ] [I012] (P1) {I005,I391@LLMProxy} Release and deploy Higgs in Dictator and LLM Proxy
+- [ ] [I012] (P1) {B004,I005,I391@LLMProxy} Release and deploy Higgs in Dictator and LLM Proxy
   Goal:
   The production services use Higgs for voice cloning.
 
@@ -370,11 +394,16 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Get authorization from the owner before each release, publish, and deploy operation.
   - Install the verified Higgs model files in the model cache volume on `computercat` before the deployment.
   - Confirm that the NVIDIA device list on `computercat` has no missing files. An old list stopped the service on 2026-12-24.
-  - Release and publish the image that I005 accepted.
+  - Build the image from the current source. The source is newer than the image that I005 accepted. Run `scripts/test-docker-image.sh` with the new image and one voice clone with a 30 s clip before the publication.
+  - With the same image, let a narrator voice from B004 read its story from the original recording. Confirm that no chunk loses its first word.
+  - Measure the GPU memory of the clone with the 30 s clip. B004 adds 0.5 s to the reference that the memory requirement used.
+  - Release and publish that image.
   - Release and publish the LLM Proxy version from I391.
+  - Before the LLM Proxy deployment, finish or cancel each `qwen3-tts` operation. LLM Proxy does not start while one is in its queue or operates.
+  - Stop LLM Proxy and make a backup of its database. The previous version cannot use the database after the migration.
   - Deploy Dictator, and then deploy LLM Proxy immediately. Voice-clone requests fail between the two operations.
   - If the Dictator deployment fails, deploy the last image that contains Qwen3. This is `26.1225.10119` or a later version.
-  - If the owner restores that image, also restore the previous LLM Proxy version.
+  - If the owner restores that image, also restore the previous LLM Proxy version and its database backup.
 
   Deliverables:
   - Record the versions, the image digest, and the deployment results.
@@ -690,7 +719,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Logs: `/tmp/dictator-f070-v463-release.log`, `/tmp/dictator-f070-v463-publish.log`, and `/tmp/dictator-f070-v112-released-sdk.log`.
   - The existing Governor findings remain unchanged. F003 is restored with its original patch.
 
-- [-] [F007] (P1) {P001,I001,I009,F006,I011,I005,I391@LLMProxy,I012,I010,I087@MediaOps} Umbrella: replace Qwen3 with Higgs TTS 3
+- [-] [F007] (P1) {P001,I001,I009,F006,I011,I005,B004,I391@LLMProxy,I012,I010,I087@MediaOps} Umbrella: replace Qwen3 with Higgs TTS 3
   Goal:
   Track all work that is necessary to finish the change from Qwen3 to Higgs in Dictator and its clients.
   This issue contains no implementation. Each step has its own issue.
@@ -718,7 +747,10 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   Progress:
   - On 2026-12-24, steps 3, 4, and 5 were complete in the source. Their GPU measurements and image checks are open.
   - The GPU of `computercat` stopped during the tests on 2026-12-24 and recovered after a power-off. The memory measurements and a real voice clone passed. I009 and F006 contain the results.
-  - On 2026-12-25, I005 gave the result `accepted`. The branch `feature/F006-higgs-tts3` contains the source. The next operations are the merge of its pull request, LLM Proxy I391, and I012.
+  - On 2026-12-25, I005 gave the result `accepted`. Pull request 93 merged the source into `master`. Steps 3 to 6 are complete.
+  - On 2026-12-25, LLM Proxy pull request 418 merged I391 into its `master` as `d7cb953d4a00ea8d3b640476bd21ed7fbbf5b1ce`. Step 7 is complete.
+  - On 2026-12-25, a side test with candidate image 2 and the `master` source lost the opening word "But" in 5 of 20 chunks of two long readings. B004 contains the cause and the correction.
+  - The next operation is I012. The owner must authorize each release, publish, and deploy operation.
 
   Deliverables:
   - Keep the state of each step current in this issue.
@@ -727,7 +759,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Confirm that each dependency is closed.
   - Confirm that voice cloning operates through LLM Proxy and MediaOps for the owner.
 
-- [-] [F006] (P1) {P001,I001,I009} Add Higgs TTS 3 as a speech engine
+- [x] [F006] (P1) {P001,I001,I009} Add Higgs TTS 3 as a speech engine
   Goal:
   Clients can select Higgs TTS 3 for voice cloning. Silero and Pocket TTS do not change.
   I011 removes Qwen3 and changes the default engine in the same release. Do not add code for changes between Qwen3 and Higgs.
