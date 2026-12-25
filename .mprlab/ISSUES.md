@@ -14,6 +14,23 @@ Format: `- [ ] [B042] (P1) {I007} Title`
 
 ## BugFixes
 
+- [x] [B005] (P1) {I009} Correct the GPU memory requirement of Higgs
+  Goal:
+  The memory requirement of Higgs is not less than the memory that Higgs uses in production.
+
+  Requirements:
+  - Measure the memory of the deployed service during repeated long requests with different reference clips.
+  - Set the `higgs_tts3` requirement to the highest measured value.
+
+  Cause:
+  - The previous requirement, 13881 MiB, came from one request in a new process. The server stays in memory and keeps more memory after requests with different reference clips.
+  - On 2026-12-25, the deployed service used 14545 MiB after four long requests. This is 152 MiB more than the previous requirement and the 512 MiB reserve together. No request failed.
+  - In a second series of 10 long requests, the memory increased to 14098 MiB during the first two requests. It did not increase after them.
+
+  Validation:
+  - The unit test failed before the change and passed after it. Higgs now unloads an idle model when less than 15057 MiB is free.
+  - The new requirement operates in production only after the next release.
+
 - [x] [B004] (P1) Keep the first word of each Higgs chunk
   Goal:
   Higgs speech contains the first word of each chunk for each valid reference recording.
@@ -386,7 +403,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Do a test of the default engine for each combination of language and reference audio.
   - Confirm that the Russian stress tests, WhisperX alignment, and diarization give the same results as before.
 
-- [ ] [I012] (P1) {B004,I005,I391@LLMProxy} Release and deploy Higgs in Dictator and LLM Proxy
+- [-] [I012] (P1) {B004,I005,I391@LLMProxy} Release and deploy Higgs in Dictator and LLM Proxy
   Goal:
   The production services use Higgs for voice cloning.
 
@@ -404,6 +421,19 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Deploy Dictator, and then deploy LLM Proxy immediately. Voice-clone requests fail between the two operations.
   - If the Dictator deployment fails, deploy the last image that contains Qwen3. This is `26.1225.10119` or a later version.
   - If the owner restores that image, also restore the previous LLM Proxy version and its database backup.
+
+  Progress (2026-12-25):
+  - Dictator `26.1225.211107` is in production on `computercat`. It is commit `28e0e86d95cd2f012c8eea5afc35196493b93384` and image `sha256:714bdf07c99741789d5d5b95bc32b35e8ab25b95d57b3b5996534da0f9f049bc`.
+  - The first deployment stopped during the image build because the disk of the build computer was full. It published nothing.
+  - The Higgs model files are in the production volume and passed the check of `verify_model_files`. The service can use the GPU.
+  - The owner started the deployment before the image checks. Thus, the voice checks used the deployed service. `scripts/test-docker-image.sh` did not run with this image.
+  - Three narrator voices read the B004 story from their original recordings, and one passage used a 30 s clip. A transcription of each chunk contained its opening words in 36 of 36 chunks. No chunk had an abrupt start.
+  - One narrator recording, M4-grandfather, ends with 1.2 s of silence. The added silence did not remove words from its 10 chunks.
+  - The first Higgs start took 117 s, and the next start took 56 s.
+  - Higgs used more memory than its requirement. B005 contains the correction, which is not in this release.
+  - LLM Proxy `v1.12.47`, commit `d7cb953d4a00ea8d3b640476bd21ed7fbbf5b1ce`, is published. Its public health check gives 200.
+  - The owner decided not to make a backup of the LLM Proxy database. The requests have no value, and the migration keeps the tenants and their configuration.
+  - Transcription with Whisper `large-v3` operates. The checks of Silero, Pocket TTS, alignment, diarization, LLM Proxy voice cloning, and TellTale are open.
 
   Deliverables:
   - Record the versions, the image digest, and the deployment results.
@@ -719,7 +749,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Logs: `/tmp/dictator-f070-v463-release.log`, `/tmp/dictator-f070-v463-publish.log`, and `/tmp/dictator-f070-v112-released-sdk.log`.
   - The existing Governor findings remain unchanged. F003 is restored with its original patch.
 
-- [-] [F007] (P1) {P001,I001,I009,F006,I011,I005,B004,I391@LLMProxy,I012,I010,I087@MediaOps} Umbrella: replace Qwen3 with Higgs TTS 3
+- [-] [F007] (P1) {P001,I001,I009,F006,I011,I005,B004,B005,I391@LLMProxy,I012,I010,I087@MediaOps} Umbrella: replace Qwen3 with Higgs TTS 3
   Goal:
   Track all work that is necessary to finish the change from Qwen3 to Higgs in Dictator and its clients.
   This issue contains no implementation. Each step has its own issue.
@@ -750,7 +780,7 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - On 2026-12-25, I005 gave the result `accepted`. Pull request 93 merged the source into `master`. Steps 3 to 6 are complete.
   - On 2026-12-25, LLM Proxy pull request 418 merged I391 into its `master` as `d7cb953d4a00ea8d3b640476bd21ed7fbbf5b1ce`. Step 7 is complete.
   - On 2026-12-25, a side test with candidate image 2 and the `master` source lost the opening word "But" in 5 of 20 chunks of two long readings. B004 contains the cause and the correction.
-  - The next operation is I012. The owner must authorize each release, publish, and deploy operation.
+  - On 2026-12-25, pull request 94 merged B004. Dictator `26.1225.211107` with Higgs is in production, and LLM Proxy `v1.12.47` is published. I012 contains the results and the open checks.
 
   Deliverables:
   - Keep the state of each step current in this issue.

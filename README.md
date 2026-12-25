@@ -302,6 +302,7 @@ execution:
 The model names are `higgs_tts3`, `pocket_tts`, `silero_ru`, `pyannote`, `whisper/<size>`, and `whisperx/<size>`.
 The `whisperx` sizes are `base`, `large`, and `1b`. The language of the alignment sets the size.
 The memory of WhisperX increases with the duration of the audio. Its requirements are for 5 minutes of audio.
+Higgs keeps more memory after requests with different reference clips. Its requirement is the highest value that the production service used in repeated long requests.
 `scripts/measure_gpu_memory.py` measures the requirements on a GPU host.
 
 ## Browser Voice Clone Demo

@@ -52,8 +52,9 @@ MODEL_NAMES = (
 )
 # Peak memory of one loaded model during a request. scripts/measure_gpu_memory.py measures these values.
 # WhisperX processes the complete audio at once, so its memory increases with the duration. Its values are for 5 minutes.
+# Higgs keeps more memory after requests with different reference clips, so its value is for repeated long requests.
 MEASURED_REQUIREMENTS_MIB: Mapping[str, int] = {
-    HIGGS_TTS3: 13_881,
+    HIGGS_TTS3: 14_545,
     POCKET_TTS: 1_195,
     SILERO_RU: 406,
     "whisper/tiny": 348,
