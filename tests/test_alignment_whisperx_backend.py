@@ -34,12 +34,6 @@ class FakeAlignmentModule:
 
 
 class AlignmentWhisperXBackendTests(unittest.TestCase):
-    def setUp(self):
-        backend.clear_alignment_model_cache()
-
-    def tearDown(self):
-        backend.clear_alignment_model_cache()
-
     def test_version_and_dependency_helpers(self):
         self.assertEqual(backend.parse_torch_version("2.6.1"), (2, 6))
         self.assertIsNone(backend.parse_torch_version("2"))
@@ -186,34 +180,7 @@ class AlignmentWhisperXBackendTests(unittest.TestCase):
             with self.assertRaisesRegex(ProcessingError, "align model load failed: boom"):
                 backend.load_alignment_model("ja", "cpu", alignment_module)
 
-    def test_cached_loading_device_and_preload(self):
-        alignment_module = FakeAlignmentModule()
-        first = backend.load_cached_alignment_model("en", "cpu", alignment_module)
-        second = backend.load_cached_alignment_model("en", "cpu", alignment_module)
-        self.assertIs(first, second)
-        self.assertEqual(alignment_module.load_calls, [("en", "cpu")])
-        backend.clear_alignment_model_cache()
-
-        sentinel = object()
-        key = ("en", "cpu")
-
-        class InjectingRegistryLock:
-            def __init__(self):
-                self.enter_count = 0
-
-            def __enter__(self):
-                self.enter_count += 1
-                if self.enter_count == 2:
-                    backend._alignment_model_cache[key] = sentinel
-                return self
-
-            def __exit__(self, exc_type, exc, tb):
-                return False
-
-        with patch("dictator.alignment.whisperx_backend._alignment_model_registry_lock", InjectingRegistryLock()):
-            cached = backend.load_cached_alignment_model("en", "cpu", alignment_module)
-        self.assertIs(cached, sentinel)
-
+    def test_the_device_resolves(self):
         torch_module = types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True))
         with patch("dictator.alignment.whisperx_backend.load_torch_module", return_value=torch_module):
             self.assertEqual(backend.resolve_device("auto"), "cuda")
@@ -221,14 +188,24 @@ class AlignmentWhisperXBackendTests(unittest.TestCase):
             self.assertEqual(backend.resolve_device("auto"), "cpu")
         self.assertEqual(backend.resolve_device("CPU"), "cpu")
 
+    def test_the_runner_gets_the_model_key_and_the_loader(self):
+        alignment_module = FakeAlignmentModule()
+        alignment_module.load_results = [("model", {"type": "torchaudio"})]
+        audio_module = types.SimpleNamespace(load_audio=lambda path: [0, 1], SAMPLE_RATE=2)
+        keys = []
+
+        def run(language, device, load, work):
+            keys.append((language, device))
+            return work(load())
+
         with (
-            patch("dictator.alignment.whisperx_backend.load_whisperx_alignment_modules", return_value=(alignment_module, object())),
-            patch("dictator.alignment.whisperx_backend.resolve_device", return_value="cpu") as resolve_mock,
-            patch("dictator.alignment.whisperx_backend.load_cached_alignment_model") as load_cached_mock,
+            patch("dictator.alignment.whisperx_backend.load_whisperx_alignment_modules", return_value=(alignment_module, audio_module)),
+            patch("dictator.alignment.whisperx_backend.resolve_device", return_value="cpu"),
         ):
-            backend.preload_alignment_model("en")
-        resolve_mock.assert_called_once_with("auto")
-        load_cached_mock.assert_called_once_with("en", "cpu", alignment_module)
+            backend.WhisperXAlignmentBackend(run).align(Path("audio.wav"), "hello", " EN ")
+        self.assertEqual(keys, [("en", "cpu")])
+        self.assertEqual(alignment_module.load_calls, [("en", "cpu")])
+        self.assertEqual(alignment_module.align_calls[0][1:3], ("model", {"type": "torchaudio"}))
 
     def test_timestamp_and_bounds_helpers(self):
         self.assertIsNone(backend.coerce_timestamp(True))
@@ -338,7 +315,7 @@ class AlignmentWhisperXBackendTests(unittest.TestCase):
         with (
             patch("dictator.alignment.whisperx_backend.load_whisperx_alignment_modules", return_value=(alignment_module, audio_module)),
             patch("dictator.alignment.whisperx_backend.resolve_device", return_value="cpu"),
-            patch("dictator.alignment.whisperx_backend.load_cached_alignment_model", return_value=("model", {"meta": True})),
+            patch("dictator.alignment.whisperx_backend.load_alignment_model", return_value=("model", {"meta": True})),
         ):
             words = backend.WhisperXAlignmentBackend().align(Path("audio.wav"), "hello", "en")
         self.assertEqual(words.words[0].text, "hello")
@@ -353,7 +330,7 @@ class AlignmentWhisperXBackendTests(unittest.TestCase):
         with (
             patch("dictator.alignment.whisperx_backend.load_whisperx_alignment_modules", return_value=(broken_alignment_module, audio_module)),
             patch("dictator.alignment.whisperx_backend.resolve_device", return_value="cpu"),
-            patch("dictator.alignment.whisperx_backend.load_cached_alignment_model", return_value=("model", {})),
+            patch("dictator.alignment.whisperx_backend.load_alignment_model", return_value=("model", {})),
         ):
             with self.assertRaisesRegex(ProcessingError, "missing timestamps"):
                 backend.WhisperXAlignmentBackend().align(Path("audio.wav"), "hello", "en")
@@ -364,7 +341,7 @@ class AlignmentWhisperXBackendTests(unittest.TestCase):
         with (
             patch("dictator.alignment.whisperx_backend.load_whisperx_alignment_modules", return_value=(broken_alignment_module, audio_module)),
             patch("dictator.alignment.whisperx_backend.resolve_device", return_value="cpu"),
-            patch("dictator.alignment.whisperx_backend.load_cached_alignment_model", return_value=("model", {})),
+            patch("dictator.alignment.whisperx_backend.load_alignment_model", return_value=("model", {})),
         ):
             with self.assertRaisesRegex(ProcessingError, "alignment failed: boom"):
                 backend.WhisperXAlignmentBackend().align(Path("audio.wav"), "hello", "en")

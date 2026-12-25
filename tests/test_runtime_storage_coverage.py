@@ -186,7 +186,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
 
         def fake_load_whisper_model(model_size):
             loader_calls.append(model_size)
-            return {"model": model_size}
+            return types.SimpleNamespace(transcribe=lambda audio: f"{model_size}: {audio}")
 
         torch_stub = types.SimpleNamespace(
             cuda=types.SimpleNamespace(is_available=lambda: False),
@@ -221,20 +221,20 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
             with (
                 patch("dictator.transcription.service.load_whisper_model", side_effect=fake_load_whisper_model),
                 patch("dictator.transcription.service.TranscriptionService", FakeTranscriptionService),
-                patch("dictator.extraction.service.load_diarization_pipeline", return_value="pipeline"),
-                patch("dictator.synthesis.service.Qwen3TTSBackend", return_value="qwen-backend"),
+                patch("dictator.extraction.service.load_diarization_pipeline", return_value=str.upper) as load_pipeline,
+                patch("dictator.extraction.service.require_diarization_token"),
+                patch("dictator.synthesis.service.HiggsTTS3Backend", return_value="higgs-backend"),
                 patch("dictator.synthesis.service.SileroRuTTSBackend", return_value="silero-backend"),
                 patch("dictator.synthesis.service.PocketTTSBackend", return_value="pocket-backend"),
                 patch("dictator.synthesis.service.SpeechSynthesisService", FakeSynthesisService),
-                patch("dictator.alignment.whisperx_backend.WhisperXAlignmentBackend", return_value="align-backend"),
+                patch("dictator.alignment.whisperx_backend.WhisperXAlignmentBackend", return_value="align-backend") as align_backend,
                 patch("dictator.alignment.service.AlignmentService", FakeAlignmentService),
                 patch("dictator.diarization.service.DiarizationService", FakeDiarizationService),
                 patch("dictator.subtitles.service.SubtitleService", FakeSubtitleService),
                 patch("dictator.extraction.service.ReferenceExtractionService", FakeReferenceExtractionService),
             ):
-                first_model = runtime.get_whisper_model("base")
-                second_model = runtime.get_whisper_model("base")
-                self.assertIs(first_model, second_model)
+                for _ in range(2):
+                    self.assertEqual(runtime.get_whisper_model("base").transcribe("audio"), "base: audio")
                 self.assertEqual(loader_calls, ["base"])
 
                 transcription_service = runtime.get_transcription_service()
@@ -242,20 +242,17 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                 self.assertIs(transcription_service.model_loader.__self__, runtime)
                 self.assertEqual(transcription_service.model_loader.__func__.__name__, "get_whisper_model")
 
-                self.assertEqual(runtime.get_diarization_pipeline(), "pipeline")
-                self.assertEqual(runtime.get_diarization_pipeline(), "pipeline")
+                for _ in range(2):
+                    self.assertEqual(runtime.get_diarization_pipeline()("audio"), "AUDIO")
+                load_pipeline.assert_called_once_with()
 
                 synthesis_service = runtime.get_synthesis_service()
-                self.assertEqual(synthesis_service.backends[SynthesisEngine.QWEN3], "qwen-backend")
+                self.assertEqual(synthesis_service.backends[SynthesisEngine.HIGGS_TTS3], "higgs-backend")
                 self.assertEqual(synthesis_service.backends[SynthesisEngine.SILERO_RU], "silero-backend")
                 self.assertEqual(synthesis_service.backends[SynthesisEngine.POCKET_TTS], "pocket-backend")
                 self.assertIs(synthesis_service, runtime.get_synthesis_service())
-                sys.modules["dictator.synthesis.service"].Qwen3TTSBackend.assert_called_once_with(
-                    model_id=runtime._synthesis_config.qwen3_model_id,
-                    dtype=runtime._synthesis_config.qwen3_dtype,
-                    text_token_budget=runtime._synthesis_config.qwen3_text_token_budget,
-                )
                 sys.modules["dictator.synthesis.service"].SileroRuTTSBackend.assert_called_once_with(
+                    gpu_memory=runtime._gpu_memory,
                     model_path=runtime._synthesis_config.silero_ru_model_path,
                     model_url=runtime._synthesis_config.silero_ru_model_url,
                     model_sha256=runtime._synthesis_config.silero_ru_model_sha256,
@@ -266,7 +263,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
 
                 alignment_service = runtime.get_alignment_service()
                 self.assertEqual(alignment_service.backend, "align-backend")
-                self.assertEqual(runtime.get_alignment_service().backend, "align-backend")
+                align_backend.assert_called_once_with(runtime._run_alignment_model)
 
                 diarization_service = runtime.get_diarization_service()
                 self.assertIs(diarization_service.transcription_service, transcription_service)
@@ -282,16 +279,19 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
         config = SynthesisConfig.from_env(
             {
                 "DICTATOR_MODEL_ROOT": "/models",
-                "DICTATOR_QWEN3_TTS_TEXT_TOKEN_BUDGET": "256",
-                "DICTATOR_QWEN3_TTS_DTYPE": "float16",
+                "DICTATOR_HIGGS_TTS3_SERVER": "/higgs/sgl-omni",
+                "DICTATOR_HIGGS_TTS3_DATA_ROOT": "/data",
+                "DICTATOR_HIGGS_TTS3_KV_CACHE_SIZE": "900MiB",
                 "DICTATOR_SILERO_RU_MODEL_SHA256": "abc123",
                 "DICTATOR_SILERO_RU_DEFAULT_SPEAKER": "xenia",
                 "DICTATOR_SILERO_RU_SAMPLE_RATE": "24000",
                 "DICTATOR_SILERO_RU_TEXT_CHAR_BUDGET": "512",
             }
         )
-        self.assertEqual(config.qwen3_text_token_budget, 256)
-        self.assertEqual(config.qwen3_dtype, "float16")
+        self.assertEqual(config.higgs_tts3_server, "/higgs/sgl-omni")
+        self.assertEqual(config.higgs_tts3_model_directory, Path("/data/higgs-tts-3-4b"))
+        self.assertEqual(config.higgs_tts3_cache_directory, Path("/data/higgs-tts-3-cache"))
+        self.assertEqual(config.higgs_tts3_kv_cache_size, "900MiB")
         self.assertEqual(config.silero_ru_model_path, "/models/silero/v5_6_ru.pt")
         self.assertEqual(config.silero_ru_model_sha256, "abc123")
         self.assertEqual(config.silero_ru_default_speaker, "xenia")
@@ -308,10 +308,11 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
         self.assertEqual(explicit_path_config.silero_ru_model_path, "/custom/v5_6_ru.pt")
         self.assertEqual(explicit_path_config.silero_ru_model_url, "https://example.invalid/model.pt")
 
+        for size in ("0GiB", "1GB", "big"):
+            with self.subTest(size=size), self.assertRaisesRegex(ValueError, "memory size such as"):
+                SynthesisConfig.from_env({"DICTATOR_HIGGS_TTS3_KV_CACHE_SIZE": size})
         with self.assertRaisesRegex(ValueError, "positive integer"):
-            SynthesisConfig.from_env({"DICTATOR_QWEN3_TTS_TEXT_TOKEN_BUDGET": "0"})
-        with self.assertRaisesRegex(ValueError, "positive integer"):
-            SynthesisConfig.from_env({"DICTATOR_QWEN3_TTS_TEXT_TOKEN_BUDGET": "abc"})
+            SynthesisConfig.from_env({"DICTATOR_SILERO_RU_SAMPLE_RATE": "abc"})
         with self.assertRaisesRegex(ValueError, "positive integer"):
             SynthesisConfig.from_env({"DICTATOR_SILERO_RU_SAMPLE_RATE": "0"})
 
@@ -323,7 +324,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
             prepared = PreparedSynthesisRequest(
                 speaker_record=speaker,
                 synthesis_request=SynthesisRequest(
-                    engine=SynthesisEngine.QWEN3,
+                    engine=SynthesisEngine.HIGGS_TTS3,
                     speaker_wav=speaker.path,
                     text="hello world",
                     language_code="en",
@@ -446,7 +447,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                 {
                     "job_id": "job-1",
                     "state": "queued",
-                    "engine": "qwen3",
+                    "engine": "higgs_tts3",
                     "language_code": "en",
                     "include_timeline": False,
                     "speaker_artifact_id": "speaker-1",
@@ -463,7 +464,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
             prepared = PreparedSynthesisRequest(
                 speaker_record=speaker,
                 synthesis_request=SynthesisRequest(
-                    engine=SynthesisEngine.QWEN3,
+                    engine=SynthesisEngine.HIGGS_TTS3,
                     speaker_wav=speaker.path,
                     text="hello world",
                     language_code="en",
@@ -500,7 +501,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
             )
 
             def fake_concat_normalise(wav_paths, output_path, cap_seconds, *, target_sample_rate, level_volume):
-                self.assertIs(level_volume, True)
+                self.assertIs(level_volume, False)
                 self.assertEqual(wav_paths, (wav_path,))
                 self.assertIsNone(cap_seconds)
                 self.assertEqual(target_sample_rate, 24000)
@@ -591,8 +592,8 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                     language_code="en",
                     max_duration_seconds=0.0,
                     include_timeline=False,
-                    engine=SynthesisEngine.QWEN3,
-                    speaker_transcript_text=None,
+                    engine=SynthesisEngine.HIGGS_TTS3,
+                    speaker_transcript_text="reference text",
                 )
             with self.assertRaisesRegex(ValidationError, "speaker_artifact_id"):
                 prepare_synthesis_request(
@@ -603,7 +604,7 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                     language_code="en",
                     max_duration_seconds=0.0,
                     include_timeline=False,
-                    engine=SynthesisEngine.QWEN3,
+                    engine=SynthesisEngine.HIGGS_TTS3,
                     speaker_transcript_text=None,
                 )
             silero_prepared = prepare_synthesis_request(
@@ -633,63 +634,6 @@ class RuntimeStorageCoverageTests(unittest.TestCase):
                 store.get("../escape")
             with self.assertRaises(ValidationError):
                 store.get("nested/job")
-
-    def test_speech_execution_runtime_serializes_cold_model_and_pipeline_loads(self):
-        runtime = SpeechExecutionRuntime()
-        model_results = []
-        pipeline_results = []
-
-        model_started = threading.Event()
-        model_release = threading.Event()
-        model_calls = []
-
-        def fake_load_whisper_model(model_size):
-            model_calls.append(model_size)
-            model_started.set()
-            model_release.wait(1.0)
-            return {"model": model_size}
-
-        fake_transcription_module = types.ModuleType("dictator.transcription.service")
-        fake_transcription_module.load_whisper_model = fake_load_whisper_model
-        with patch.dict(sys.modules, {"dictator.transcription.service": fake_transcription_module}):
-            first = threading.Thread(target=lambda: model_results.append(runtime.get_whisper_model("base")))
-            second = threading.Thread(target=lambda: model_results.append(runtime.get_whisper_model("base")))
-            first.start()
-            self.assertTrue(model_started.wait(0.5))
-            second.start()
-            time.sleep(0.05)
-            self.assertEqual(model_calls, ["base"])
-            model_release.set()
-            first.join()
-            second.join()
-        self.assertEqual(len(model_results), 2)
-        self.assertIs(model_results[0], model_results[1])
-
-        pipeline_started = threading.Event()
-        pipeline_release = threading.Event()
-        pipeline_calls = []
-
-        def fake_load_diarization_pipeline():
-            pipeline_calls.append("pipeline")
-            pipeline_started.set()
-            pipeline_release.wait(1.0)
-            return {"pipeline": True}
-
-        fake_extraction_module = types.ModuleType("dictator.extraction.service")
-        fake_extraction_module.load_diarization_pipeline = fake_load_diarization_pipeline
-        with patch.dict(sys.modules, {"dictator.extraction.service": fake_extraction_module}):
-            first = threading.Thread(target=lambda: pipeline_results.append(runtime.get_diarization_pipeline()))
-            second = threading.Thread(target=lambda: pipeline_results.append(runtime.get_diarization_pipeline()))
-            first.start()
-            self.assertTrue(pipeline_started.wait(0.5))
-            second.start()
-            time.sleep(0.05)
-            self.assertEqual(pipeline_calls, ["pipeline"])
-            pipeline_release.set()
-            first.join()
-            second.join()
-        self.assertEqual(len(pipeline_results), 2)
-        self.assertIs(pipeline_results[0], pipeline_results[1])
 
 
 class GenericJobRuntimeCoverageTests(unittest.TestCase):

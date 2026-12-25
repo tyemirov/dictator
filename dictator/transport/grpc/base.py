@@ -15,6 +15,7 @@ from dictator.runtime import (
     ServiceRequestError,
     ValidationError,
 )
+from dictator.runtime.cancellation import stop_check_scope
 from dictator.speech.v1 import common_pb2, subtitle_pb2
 from dictator.storage import ArtifactRecord
 
@@ -101,7 +102,8 @@ class BaseServicer:
                 try:
                     self._ensure_request_active(context)
                     self._require_auth(context)
-                    yield
+                    with stop_check_scope(lambda: self._request_ended(context)):
+                        yield
                     self._ensure_request_active(context)
                     success = True
                 except ValidationError as exc:

@@ -3,10 +3,13 @@
 ## [Unreleased]
 
 ### Features ✨
+- Added Higgs TTS 3 voice cloning. A request selects it with `SYNTHESIS_ENGINE_HIGGS_TTS3`. Install the model with `scripts/prepare_higgs_model.py`. The reference recording has a maximum duration of 30 seconds. The speech has one gain and no `dynaudnorm`, because this filter made it grainy. The license of the model is non-commercial.
+- Added control of the GPU memory. Dictator compares the free memory with the requirement of a model before a load, and unloads an idle model when a different model needs its memory. This applies to Higgs, Pocket TTS, Whisper, WhisperX, and pyannote.
 - Added Pocket TTS with one female narrator for English, French, Spanish, and Russian. A request selects it with `SYNTHESIS_ENGINE_POCKET_TTS` and needs no reference sample.
 - Added Silero Russian SSML synthesis support via `SYNTHESIS_TEXT_FORMAT_SSML`, including `<break>`, `<prosody>`, `<p>`, and `<s>` performance controls.
 
 ### Improvements ⚙️
+- Removed Qwen3-TTS, its model, and the `flash-attn` and `sox` packages. A request with the engine value `1` returns `INVALID_ARGUMENT`. Requests without an engine use Higgs TTS 3 where they used Qwen3.
 - Adopted the permanent versionless selected manifest and preserved the current Dictator resource topology.
 - Changed the Russian Pocket TTS take and used eight decode steps for a smoother voice.
 - Used RuAccent 1.6.0 to select the stress of Russian homographs and of words that the bundled dictionary does not contain.

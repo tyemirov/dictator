@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
+from dictator.runtime.gpu_memory import GpuMemoryConfig, GpuMemoryCoordinator
 from dictator.synthesis.pocket import LANGUAGES, backend
 
 
@@ -47,6 +48,10 @@ def use_real_packages(test_case):
 PASSAGES = json.loads(Path(__file__).with_name("pocket_tts_passages.json").read_text(encoding="utf-8"))
 
 
+def coordinator_without_gpu():
+    return GpuMemoryCoordinator(GpuMemoryConfig(reserve_mib=0), read_memory=lambda: None)
+
+
 class FakeWorker:
     """Speaks a tone that depends on the language and the text, for one tenth of a second per word."""
 
@@ -57,6 +62,7 @@ class FakeWorker:
         self.alive = True
         self.closed = False
         self.error = None
+        self.last_used = 0.0
 
     def speak(self, text, seed):
         self.spoken.append((text, seed))
@@ -72,8 +78,10 @@ class FakeWorker:
 class FakePocketBackend(backend.PocketTTSBackend):
     """The real pool with model processes that need no model."""
 
-    def __init__(self, max_workers=4):
-        super().__init__(model_root="/models", max_workers=max_workers)
+    def __init__(self, max_workers=4, gpu_memory=None):
+        super().__init__(
+            model_root="/models", max_workers=max_workers, gpu_memory=gpu_memory or coordinator_without_gpu()
+        )
         self.workers = []
         self.load_error = None
 

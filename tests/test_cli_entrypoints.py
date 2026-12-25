@@ -102,12 +102,12 @@ class CliEntrypointsTests(unittest.TestCase):
                     patch("dictator.audio.ffmpeg_ops.concat_normalise") as concat_normalise,
                     patch("dictator.synthesis.service.SpeechSynthesisService", return_value=fake_service),
                     patch("dictator.synthesis.service.cleanup_synthesis_result") as cleanup_synthesis_result,
-                    patch("dictator.transcription.service.transcribe_words", return_value=[{"content": "hello", "start": 0.0, "end": 1.0}]),
+                    patch("dictator.transcription.service.TranscriptionService.transcribe_words", return_value=[{"content": "hello", "start": 0.0, "end": 1.0}]),
                 ):
                     main_module.main()
 
                 mp3_to_wav.assert_called_once()
-                concat_normalise.assert_called_once()
+                self.assertEqual(concat_normalise.call_args.kwargs, {"level_volume": False})
                 cleanup_synthesis_result.assert_called_once_with(result)
                 timeline = json.loads(speech.read_text(encoding="utf-8"))
                 self.assertEqual(timeline["textSegments"][0]["content"], "hello")
@@ -167,7 +167,7 @@ class CliEntrypointsTests(unittest.TestCase):
 
             concat_normalise.assert_not_called()
 
-    def test_main_requires_sample_text_and_uses_qwen3_synthesis_request(self):
+    def test_main_requires_sample_text_and_uses_higgs_synthesis_request(self):
         sf_module = types.SimpleNamespace(info=lambda path: types.SimpleNamespace(frames=24000, samplerate=24000))
         with patch.dict(sys.modules, {"soundfile": sf_module, "ffmpeg": types.SimpleNamespace()}):
             import main as main_module
@@ -185,6 +185,15 @@ class CliEntrypointsTests(unittest.TestCase):
                     with self.assertRaises(SystemExit):
                         main_module.main()
 
+                missing = ["--sample-text", "Words", "--config", str(root / "missing.yml")]
+                with (
+                    patch("sys.argv", ["main.py", "--sample", str(sample), "--text", str(text), "--output", str(out), *missing]),
+                    self.assertRaises(SystemExit),
+                ):
+                    main_module.main()
+
+                config = root / "host.yml"
+                config.write_text("execution:\n  gpu_memory:\n    reserve_mib: 700\n", encoding="utf-8")
                 fake_service = MagicMock()
                 fake_service.synthesise_text.return_value = types.SimpleNamespace(wav_paths=(), segments=(), temp_dir=root / "tmp")
                 with (
@@ -199,13 +208,19 @@ class CliEntrypointsTests(unittest.TestCase):
                         "--sample-text",
                         "Reference sample transcript",
                         "--force",
+                        "--config",
+                        str(config),
                     ]),
                     patch("dictator.synthesis.service.SpeechSynthesisService", return_value=fake_service),
+                    patch(
+                        "dictator.synthesis.service.build_synthesis_backends", return_value={}
+                    ) as build_backends,
                 ):
                     main_module.main()
+                self.assertEqual(build_backends.call_args.args[1].config.reserve_mib, 700)
 
                 request = fake_service.synthesise_text.call_args.args[0]
-                self.assertEqual(request.engine, main_module.SynthesisEngine.QWEN3)
+                self.assertEqual(request.engine, main_module.SynthesisEngine.HIGGS_TTS3)
                 self.assertEqual(request.speaker_transcript_text, "Reference sample transcript")
                 self.assertEqual(request.text, "One. Two?")
 

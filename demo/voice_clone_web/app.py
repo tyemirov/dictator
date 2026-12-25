@@ -295,7 +295,7 @@ def synthesize_selected_reading(
             "speaker_artifact_id": source_artifact_id,
             "text": render_preset.text,
             "language_code": language_code,
-            "synthesis_engine": voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+            "synthesis_engine": voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
             "speaker_transcript_text": VOICE_SAMPLE_TEXT,
         }
         synthesis_result = synthesis_client.synthesize(**synthesis_request_kwargs)
@@ -349,7 +349,7 @@ def submit_selected_reading_job(
             speaker_artifact_id=source_artifact_id,
             text=render_preset.text,
             language_code=language_code,
-            synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+            synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
             speaker_transcript_text=VOICE_SAMPLE_TEXT,
         )
         return VoiceCloneJob(

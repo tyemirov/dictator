@@ -9,9 +9,6 @@ import json
 from pathlib import Path
 import shutil
 
-from huggingface_hub import snapshot_download as hf_snapshot_download
-
-DEFAULT_QWEN3_MODEL_ID = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 DEFAULT_SILERO_RU_MODEL_URL = "https://models.silero.ai/models/tts/ru/v5_6_ru.pt"
 DEFAULT_SILERO_RU_MODEL_SHA256 = "04cc9b1d08ce38bcaa9d02c488d80d3e6806d17f7eaa7c95982f36a3cbf50b2e"
 
@@ -22,15 +19,6 @@ def _replace_dir(path: Path) -> None:
     if path.exists():
         shutil.rmtree(path)
     path.mkdir(parents=True, exist_ok=True)
-
-
-def prefetch_qwen3(model_ref: str, destination: Path) -> None:
-    _replace_dir(destination)
-    hf_snapshot_download(
-        repo_id=model_ref,
-        local_dir=str(destination),
-        local_dir_use_symlinks=False,
-    )
 
 
 def _sha256_file(path: Path) -> str:
@@ -78,7 +66,6 @@ def prefetch_pocket_tts(catalog_path: Path, destination: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output-root", required=True)
-    parser.add_argument("--qwen3-model-ref", default=DEFAULT_QWEN3_MODEL_ID)
     parser.add_argument("--silero-ru-model-url", default=DEFAULT_SILERO_RU_MODEL_URL)
     parser.add_argument("--silero-ru-model-sha256", default=DEFAULT_SILERO_RU_MODEL_SHA256)
     args = parser.parse_args()
@@ -86,7 +73,6 @@ def main() -> int:
     output_root = Path(args.output_root).resolve()
     output_root.mkdir(parents=True, exist_ok=True)
 
-    prefetch_qwen3(args.qwen3_model_ref, output_root / "qwen3")
     prefetch_silero_ru(
         args.silero_ru_model_url,
         args.silero_ru_model_sha256,

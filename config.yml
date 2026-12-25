@@ -8,8 +8,11 @@ server:
 
 execution:
   concurrency:
-    workers: 4
+    # A request can wait for GPU memory. The other workers answer health checks and cancellations.
+    workers: 16
     inflight: 4
+  gpu_memory:
+    reserve_mib: 512
   jobs:
     wait_timeout_seconds: 300.0
     poll_interval_seconds: 1.0

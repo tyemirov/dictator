@@ -4,9 +4,11 @@ from dictator.speech.v1 import alignment_pb2, common_pb2, subtitle_pb2, transcri
 
 
 class SpeechProtoContractTests(unittest.TestCase):
-    def test_pocket_tts_engine_keeps_value_three_for_higgs(self) -> None:
+    def test_the_engines_keep_their_values_and_value_one_is_retired(self) -> None:
+        self.assertEqual(voice_pb2.SYNTHESIS_ENGINE_SILERO_RU, 2)
+        self.assertEqual(voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3, 3)
         self.assertEqual(voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS, 4)
-        self.assertNotIn(3, voice_pb2.SynthesisEngine.values())
+        self.assertNotIn(1, voice_pb2.SynthesisEngine.values())
 
     def test_synthesis_options_survive_serialization(self) -> None:
         request = voice_pb2.SynthesizeSpeechRequest(

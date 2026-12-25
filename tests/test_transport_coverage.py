@@ -438,7 +438,7 @@ class TransportCoverageTests(unittest.TestCase):
             with (
                 patch(
                     "dictator.audio.ffmpeg_ops.concat_normalise",
-                    side_effect=lambda inputs, dst, cap, target_sample_rate=0, level_volume=True: dst.write_bytes(b"wav"),
+                    side_effect=lambda inputs, dst, cap, *, target_sample_rate, level_volume: dst.write_bytes(b"wav"),
                 ),
                 patch("dictator.synthesis.service.cleanup_synthesis_result") as cleanup,
             ):
@@ -447,7 +447,8 @@ class TransportCoverageTests(unittest.TestCase):
                         speaker_artifact_id=speaker_record.artifact_id,
                         text_artifact_id=transcript_record.artifact_id,
                         include_timeline=True,
-                        synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_QWEN3,
+                        synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
+                        speaker_transcript_text="reference text",
                     ),
                     FakeContext(),
                 )

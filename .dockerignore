@@ -15,5 +15,6 @@ __pycache__
 .dictator-artifacts
 assets
 output
+_scratch
 tools
 bin

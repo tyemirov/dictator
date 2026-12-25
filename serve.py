@@ -7,6 +7,7 @@ import argparse
 import logging
 from pathlib import Path
 
+from dictator.runtime.termination import exit_on_termination
 from dictator.transport.grpc import ServerConfig, serve
 
 
@@ -37,6 +38,7 @@ def main() -> None:
         config.port,
         config.artifact_root,
     )
+    exit_on_termination()
     serve(config)
 
 

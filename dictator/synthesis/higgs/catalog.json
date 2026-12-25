@@ -1,0 +1,19 @@
+{
+  "repository": "bosonai/higgs-tts-3-4b",
+  "revision": "239f63fb7b02b1aa085f98d9efae5e35cc5523e8",
+  "files": {
+    "LICENSE": {"size": 32184},
+    "chat_template.jinja": {"size": 2427},
+    "config.json": {"size": 2755},
+    "model.safetensors": {
+      "size": 9309834930,
+      "sha256": "2f7965264c360b38180885006944aa16bd1de20f4e6cff79f6473bfcf8ae3d5a"
+    },
+    "model.safetensors.index.json": {"size": 90103},
+    "tokenizer.json": {
+      "size": 11433924,
+      "sha256": "eb883de2de5adc5113f1f02b54830a0ea7cd6ef191cde65c41aceb3737d4d1c1"
+    },
+    "tokenizer_config.json": {"size": 1937}
+  }
+}

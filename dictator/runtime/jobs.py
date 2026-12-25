@@ -17,6 +17,7 @@ import uuid
 from dictator.alignment.models import AlignTranscriptRequest, AlignedWord
 from dictator.audio.usage import InputAudioUsage
 from dictator.diarization.models import DiarizeAudioRequest, DiarizeAudioResult
+from dictator.runtime.cancellation import stop_check_scope
 from dictator.runtime.errors import DictatorError, ServiceRequestError, ValidationError
 from dictator.storage import LocalArtifactStore
 from dictator.subtitles.models import RenderSubtitlesRequest, SubtitleCue
@@ -976,7 +977,8 @@ class _QueuedJobManager(Generic[PreparedT, RecordT]):
 
     def _run_job_wrapper(self, job_id: str, prepared: PreparedT) -> None:
         try:
-            self._run_job(job_id, prepared)
+            with stop_check_scope(lambda: self.job_store.get(job_id).state == JobState.CANCELED):
+                self._run_job(job_id, prepared)
         finally:
             self._discard_future(job_id)
 

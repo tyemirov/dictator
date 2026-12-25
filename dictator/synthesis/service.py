@@ -1,8 +1,9 @@
-"""Qwen3-TTS speech synthesis service."""
+"""Speech synthesis service and its engine registry."""
 
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import partial
 import hashlib
 import logging
 from pathlib import Path
@@ -13,18 +14,19 @@ from typing import Callable, Mapping, Protocol, Sequence
 import xml.etree.ElementTree as ET
 
 from dictator.runtime import CanceledError, DependencyError, ValidationError
+from dictator.runtime.cancellation import cancellable_lock
+from dictator.runtime.gpu_memory import SILERO_RU, GpuMemoryCoordinator
 
 from .config import (
-    DEFAULT_QWEN3_MODEL_ID,
     DEFAULT_SILERO_RU_DEFAULT_SPEAKER,
     DEFAULT_SILERO_RU_MODEL_SHA256,
     DEFAULT_SILERO_RU_MODEL_URL,
     DEFAULT_SILERO_RU_SAMPLE_RATE,
     DEFAULT_SILERO_RU_TEXT_CHAR_BUDGET,
-    DEFAULT_QWEN3_TEXT_TOKEN_BUDGET,
-    QWEN3_FAST_ATTENTION_IMPLEMENTATION,
     SynthesisConfig,
 )
+from .higgs.backend import HiggsTTS3Backend, start_server
+from .higgs.files import check_model_files, model_files
 from .models import (
     SILERO_RU_NATIVE_SAMPLE_RATES,
     SILERO_RU_SUPPORTED_SPEAKERS,
@@ -40,19 +42,6 @@ from .pocket.backend import PocketTTSBackend
 from .stop import StopCheck, never_stop
 from .text import base_language_code, clean, join_synthesis_units, looks_like_ssml, split_into_sentences
 
-QWEN3_LANGUAGE_NAMES = {
-    "ar": "Arabic",
-    "de": "German",
-    "en": "English",
-    "es": "Spanish",
-    "fr": "French",
-    "it": "Italian",
-    "ja": "Japanese",
-    "ko": "Korean",
-    "nl": "Dutch",
-    "ru": "Russian",
-    "zh": "Chinese",
-}
 SILERO_RU_LANGUAGE_CODE = "ru"
 SILERO_RU_WARMUP_TEXT = "Привет."
 SILERO_RU_WARMUP_SPEAKER = DEFAULT_SILERO_RU_DEFAULT_SPEAKER
@@ -68,7 +57,7 @@ SILERO_RU_VOWELS = frozenset("аеёиоуыэюяАЕЁИОУЫЭЮЯ")
 
 
 class SynthesisSession(Protocol):
-    """Per-request synthesis session with reusable prompt state."""
+    """Synthesis session of one request. The caller must close it."""
 
     def build_chunks(self, text: str) -> Sequence[SynthesisChunk]:
         ...
@@ -79,6 +68,9 @@ class SynthesisSession(Protocol):
     def synthesise_chunk(self, text: str) -> SynthesisedAudioChunk:
         ...
 
+    def close(self) -> None:
+        ...
+
 
 class SynthesisBackend(Protocol):
     """Speech synthesis engine contract."""
@@ -87,18 +79,6 @@ class SynthesisBackend(Protocol):
 
     def open_session(self, request: SynthesisRequest, should_stop: StopCheck = never_stop) -> SynthesisSession:
         ...
-
-
-def _qwen3_language_name(language_code: str) -> str:
-    normalized = (language_code or "").strip().lower().replace("_", "-")
-    base_language = normalized.split("-", 1)[0]
-    language_name = QWEN3_LANGUAGE_NAMES.get(base_language)
-    if language_name is None:
-        raise ValidationError(
-            "dictator.synthesis.qwen3.language_unsupported",
-            f"qwen3 synthesis does not support language_code={language_code!r}",
-        )
-    return language_name
 
 
 def _sentence_units(text: str) -> tuple[str, ...]:
@@ -171,207 +151,6 @@ def _strip_silero_stress_markers(text: str) -> str:
         output.append(char)
         index += 1
     return "".join(output)
-
-
-class Qwen3SynthesisSession:
-    def __init__(
-        self,
-        model,
-        *,
-        voice_clone_prompt,
-        language_name: str,
-        text_token_budget: int,
-    ) -> None:
-        self._model = model
-        self._voice_clone_prompt = voice_clone_prompt
-        self._language_name = language_name
-        self._text_token_budget = text_token_budget
-
-    def _estimate_text_tokens(self, text: str) -> int:
-        assistant_text = self._model._build_assistant_text(text)
-        tokenized = self._model._tokenize_texts([assistant_text])
-        return int(tokenized[0].shape[-1])
-
-    def _pack_units(self, units: Sequence[str]) -> tuple[SynthesisChunk, ...]:
-        chunks: list[SynthesisChunk] = []
-        buffer: list[str] = []
-        for unit in units:
-            candidate_units = [*buffer, unit]
-            candidate_text = join_synthesis_units(candidate_units)
-            candidate_tokens = self._estimate_text_tokens(candidate_text)
-            if buffer and candidate_tokens > self._text_token_budget:
-                chunks.append(SynthesisChunk.from_units(buffer))
-                buffer = [unit]
-                continue
-            buffer = candidate_units
-        if buffer:
-            chunks.append(SynthesisChunk.from_units(buffer))
-        return tuple(chunks)
-
-    def build_chunks(self, text: str) -> Sequence[SynthesisChunk]:
-        units = _sentence_units(text)
-        packed_chunks = self._pack_units(units)
-        logging.info(
-            "qwen3 packed %d sentence units into %d chunks with token budget=%d",
-            len(units),
-            len(packed_chunks),
-            self._text_token_budget,
-        )
-        return packed_chunks
-
-    def refine_chunk(self, chunk: SynthesisChunk) -> Sequence[SynthesisChunk]:
-        if len(chunk.units) <= 1:
-            return (chunk,)
-        midpoint = len(chunk.units) // 2
-        return (
-            SynthesisChunk.from_units(chunk.units[:midpoint]),
-            SynthesisChunk.from_units(chunk.units[midpoint:]),
-        )
-
-    def synthesise_chunk(self, text: str) -> SynthesisedAudioChunk:
-        wavs, sample_rate = self._model.generate_voice_clone(
-            text=text,
-            language=self._language_name,
-            voice_clone_prompt=self._voice_clone_prompt,
-            non_streaming_mode=True,
-        )
-        if not wavs:
-            raise ValueError("qwen3 synthesis returned no audio")
-        samples = wavs[0]
-        duration_seconds = len(samples) / sample_rate if sample_rate else 0.0
-        return SynthesisedAudioChunk(
-            samples=samples,
-            sample_rate=sample_rate,
-            duration_seconds=duration_seconds,
-        )
-
-
-class Qwen3TTSBackend:
-    """Lazy Qwen3-TTS model wrapper for voice cloning."""
-
-    engine = SynthesisEngine.QWEN3
-
-    def __init__(
-        self,
-        *,
-        model_id: str = DEFAULT_QWEN3_MODEL_ID,
-        dtype: str = "auto",
-        text_token_budget: int = DEFAULT_QWEN3_TEXT_TOKEN_BUDGET,
-    ) -> None:
-        self.model_id = model_id
-        self.dtype = dtype
-        self.text_token_budget = text_token_budget
-        self._model = None
-        self._load_lock = threading.Lock()
-        self._prompt_cache: dict[tuple[str, str, str], object] = {}
-        self._prompt_cache_lock = threading.Lock()
-
-    def _resolve_dtype(self, torch):
-        name = self.dtype.lower()
-        if name == "auto":
-            return torch.bfloat16 if torch.cuda.is_available() else torch.float32
-        mapping = {
-            "bfloat16": torch.bfloat16,
-            "float16": torch.float16,
-            "float32": torch.float32,
-        }
-        if name not in mapping:
-            raise ValueError(
-                f"unsupported qwen3 dtype {self.dtype!r}; expected auto, bfloat16, float16, or float32"
-            )
-        return mapping[name]
-
-    def load(self):
-        if self._model is not None:
-            return self._model
-        with self._load_lock:
-            if self._model is None:
-                import torch
-                from qwen_tts import Qwen3TTSModel
-
-                load_kwargs = {
-                    "device_map": "cuda:0" if torch.cuda.is_available() else "cpu",
-                    "dtype": self._resolve_dtype(torch),
-                }
-                if torch.cuda.is_available():
-                    try:
-                        import flash_attn  # noqa: F401
-                    except ImportError:
-                        raise DependencyError(
-                            "dictator.synthesis.qwen3.flash_attn_required",
-                            f"flash-attn is required for qwen3 synthesis on CUDA hosts; install it before loading {self.model_id}",
-                        )
-                    load_kwargs["attn_implementation"] = QWEN3_FAST_ATTENTION_IMPLEMENTATION
-                logging.info(
-                    "loading qwen3 model %s on %s dtype=%s attn_implementation=%s",
-                    self.model_id,
-                    load_kwargs["device_map"],
-                    self.dtype,
-                    load_kwargs.get("attn_implementation", "default"),
-                )
-                self._model = Qwen3TTSModel.from_pretrained(self.model_id, **load_kwargs)
-                if load_kwargs.get("attn_implementation") == QWEN3_FAST_ATTENTION_IMPLEMENTATION:
-                    logging.info("qwen3 fast attention is enabled via %s", QWEN3_FAST_ATTENTION_IMPLEMENTATION)
-        return self._model
-
-    def _prompt_cache_key(
-        self,
-        request: SynthesisRequest,
-        *,
-        speaker_transcript_text: str,
-    ) -> tuple[str, str, str] | None:
-        if not request.speaker_artifact_id:
-            return None
-        transcript_hash = hashlib.sha256(speaker_transcript_text.encode("utf-8")).hexdigest()
-        return (request.speaker_artifact_id, transcript_hash, self.engine.value)
-
-    def _create_voice_clone_prompt(self, model, request: SynthesisRequest, *, speaker_transcript_text: str):
-        return model.create_voice_clone_prompt(
-            ref_audio=str(request.speaker_wav),
-            ref_text=speaker_transcript_text,
-            x_vector_only_mode=False,
-        )
-
-    def open_session(self, request: SynthesisRequest, should_stop: StopCheck = never_stop) -> SynthesisSession:
-        if request.text_format == SynthesisTextFormat.SSML:
-            raise ValidationError(
-                "dictator.synthesis.qwen3.text_format_unsupported",
-                "qwen3 synthesis does not support SSML text_format",
-            )
-        speaker_transcript_text = (request.speaker_transcript_text or "").strip()
-        if not speaker_transcript_text:
-            raise ValidationError(
-                "dictator.synthesis.qwen3.reference_text_required",
-                "speaker_transcript_text is required for qwen3 synthesis",
-            )
-        model = self.load()
-        cache_key = self._prompt_cache_key(request, speaker_transcript_text=speaker_transcript_text)
-        if cache_key is None:
-            voice_clone_prompt = self._create_voice_clone_prompt(
-                model,
-                request,
-                speaker_transcript_text=speaker_transcript_text,
-            )
-        else:
-            with self._prompt_cache_lock:
-                voice_clone_prompt = self._prompt_cache.get(cache_key)
-            if voice_clone_prompt is None:
-                logging.info("building qwen3 clone prompt for speaker artifact %s", request.speaker_artifact_id)
-                built_prompt = self._create_voice_clone_prompt(
-                    model,
-                    request,
-                    speaker_transcript_text=speaker_transcript_text,
-                )
-                with self._prompt_cache_lock:
-                    voice_clone_prompt = self._prompt_cache.setdefault(cache_key, built_prompt)
-            else:
-                logging.info("reusing cached qwen3 clone prompt for speaker artifact %s", request.speaker_artifact_id)
-        return Qwen3SynthesisSession(
-            model,
-            voice_clone_prompt=voice_clone_prompt,
-            language_name=_qwen3_language_name(request.language_code),
-            text_token_budget=self.text_token_budget,
-        )
 
 
 class SileroRuSynthesisSession:
@@ -474,6 +253,9 @@ class SileroRuSynthesisSession:
             duration_seconds=duration_seconds,
         )
 
+    def close(self) -> None:
+        """The model stays in the main process for the next request."""
+
 
 class SileroRuTTSBackend:
     """Lazy Silero v5 Russian preset-speaker TTS wrapper."""
@@ -483,6 +265,7 @@ class SileroRuTTSBackend:
     def __init__(
         self,
         *,
+        gpu_memory: GpuMemoryCoordinator,
         model_path: str = "",
         model_url: str = DEFAULT_SILERO_RU_MODEL_URL,
         model_sha256: str = DEFAULT_SILERO_RU_MODEL_SHA256,
@@ -490,6 +273,7 @@ class SileroRuTTSBackend:
         sample_rate: int = DEFAULT_SILERO_RU_SAMPLE_RATE,
         text_char_budget: int = DEFAULT_SILERO_RU_TEXT_CHAR_BUDGET,
     ) -> None:
+        self._gpu_memory = gpu_memory
         self.model_path = model_path
         self.model_url = model_url
         self.model_sha256 = model_sha256.strip().lower()
@@ -609,21 +393,22 @@ class SileroRuTTSBackend:
                 "loaded silero_ru model did not unpack its quantized accentor during CPU warmup",
             )
 
-    def load(self):
+    def load(self, should_stop: StopCheck = never_stop):
         if self._model is not None:
             return self._model
-        with self._load_lock:
+        with cancellable_lock(self._load_lock, should_stop):
             if self._model is None:
                 import torch
 
                 model_path = self._ensure_model_path(torch)
                 logging.info("loading silero_ru model from %s", model_path)
-                importer = torch.package.PackageImporter(str(model_path))
-                model = importer.load_pickle("tts_models", "model")
-                device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-                if str(device).startswith("cuda"):
-                    self._warm_up_quantized_accentor_before_cuda_move(model)
-                model.to(device)
+                with self._gpu_memory.resident_load(SILERO_RU, should_stop):
+                    importer = torch.package.PackageImporter(str(model_path))
+                    model = importer.load_pickle("tts_models", "model")
+                    device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+                    if str(device).startswith("cuda"):
+                        self._warm_up_quantized_accentor_before_cuda_move(model)
+                    model.to(device)
                 self._model = model
         return self._model
 
@@ -634,7 +419,7 @@ class SileroRuTTSBackend:
                 f"silero_ru synthesis requires language_code='ru', got {request.language_code!r}",
             )
         return SileroRuSynthesisSession(
-            self.load(),
+            self.load(should_stop),
             speaker=self._resolve_speaker(request.preset_speaker),
             sample_rate=self._resolve_sample_rate(request),
             text_char_budget=self.text_char_budget,
@@ -642,15 +427,24 @@ class SileroRuTTSBackend:
         )
 
 
-def build_synthesis_backends(config: SynthesisConfig) -> dict[SynthesisEngine, SynthesisBackend]:
+def build_synthesis_backends(
+    config: SynthesisConfig, gpu_memory: GpuMemoryCoordinator
+) -> dict[SynthesisEngine, SynthesisBackend]:
     """Build the registry of all speech synthesis engines. Each engine loads its models on first use."""
     return {
-        SynthesisEngine.QWEN3: Qwen3TTSBackend(
-            model_id=config.qwen3_model_id,
-            dtype=config.qwen3_dtype,
-            text_token_budget=config.qwen3_text_token_budget,
+        SynthesisEngine.HIGGS_TTS3: HiggsTTS3Backend(
+            check_files=partial(check_model_files, config.higgs_tts3_model_directory, model_files()),
+            start=partial(
+                start_server,
+                Path(config.higgs_tts3_server),
+                config.higgs_tts3_model_directory,
+                config.higgs_tts3_cache_directory,
+                config.higgs_tts3_kv_cache_size,
+            ),
+            gpu_memory=gpu_memory,
         ),
         SynthesisEngine.SILERO_RU: SileroRuTTSBackend(
+            gpu_memory=gpu_memory,
             model_path=config.silero_ru_model_path,
             model_url=config.silero_ru_model_url,
             model_sha256=config.silero_ru_model_sha256,
@@ -661,6 +455,7 @@ def build_synthesis_backends(config: SynthesisConfig) -> dict[SynthesisEngine, S
         SynthesisEngine.POCKET_TTS: PocketTTSBackend(
             model_root=config.pocket_tts_model_root,
             max_workers=config.pocket_tts_max_workers,
+            gpu_memory=gpu_memory,
         ),
     }
 
@@ -668,10 +463,8 @@ def build_synthesis_backends(config: SynthesisConfig) -> dict[SynthesisEngine, S
 class SpeechSynthesisService:
     """Service layer for request-safe speech synthesis."""
 
-    def __init__(self, backends: Mapping[SynthesisEngine, SynthesisBackend] | None = None) -> None:
-        self.backends = dict(
-            build_synthesis_backends(SynthesisConfig.from_env()) if backends is None else backends
-        )
+    def __init__(self, backends: Mapping[SynthesisEngine, SynthesisBackend]) -> None:
+        self.backends = dict(backends)
 
     def _resolve_backend(self, engine: SynthesisEngine) -> SynthesisBackend:
         backend = self.backends.get(engine)
@@ -815,15 +608,17 @@ class SpeechSynthesisService:
         own_text_rules = request.engine == SynthesisEngine.POCKET_TTS
         prepared = request if own_text_rules else replace(request, text=clean(request.text))
         session = self._resolve_backend(prepared.engine).open_session(prepared, should_stop)
-        chunks = tuple(session.build_chunks(prepared.text))
-        return self._synthesise_chunks(
-            session=session,
-            chunks=chunks,
-            cap_seconds=request.cap_seconds,
-            progress_callback=progress_callback,
-            should_stop=should_stop,
-            silence_seconds=0.0 if own_text_rules else INTER_CHUNK_SILENCE_SECONDS,
-        )
+        try:
+            return self._synthesise_chunks(
+                session=session,
+                chunks=tuple(session.build_chunks(prepared.text)),
+                cap_seconds=request.cap_seconds,
+                progress_callback=progress_callback,
+                should_stop=should_stop,
+                silence_seconds=0.0 if own_text_rules else INTER_CHUNK_SILENCE_SECONDS,
+            )
+        finally:
+            session.close()
 
 
 def _render_synthesis_text(chunk: SynthesisChunk) -> str:

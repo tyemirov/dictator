@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
 import re
 from typing import Mapping
+
+from dictator.runtime.gpu_memory import MODEL_NAMES, GpuMemoryConfig
 
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 50051
@@ -71,6 +73,10 @@ _CONFIG_SCHEMA = {
             "workers": int,
             "inflight": int,
         },
+        "gpu_memory": {
+            "reserve_mib": int,
+            "requirements_mib": {name: int for name in MODEL_NAMES},
+        },
         "jobs": {
             "wait_timeout_seconds": (int, float),
             "poll_interval_seconds": (int, float),
@@ -116,6 +122,8 @@ _FIELD_PATHS = {
     ("server", "grpc", "auth_token"): "auth_token",
     ("execution", "concurrency", "workers"): "max_workers",
     ("execution", "concurrency", "inflight"): "max_inflight",
+    ("execution", "gpu_memory", "reserve_mib"): "gpu_memory_reserve_mib",
+    ("execution", "gpu_memory", "requirements_mib"): "gpu_memory_requirements_mib",
     ("execution", "jobs", "wait_timeout_seconds"): "job_wait_timeout_seconds",
     ("execution", "jobs", "poll_interval_seconds"): "job_poll_interval_seconds",
     ("execution", "jobs", "synthesis", "workers"): "synthesis_job_workers",
@@ -325,6 +333,7 @@ class ServerConfig:
     max_workers: int = DEFAULT_MAX_WORKERS
     max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES
     max_inflight: int = DEFAULT_MAX_INFLIGHT
+    gpu_memory: GpuMemoryConfig = field(default_factory=GpuMemoryConfig)
     synthesis_job_workers: int = DEFAULT_SYNTHESIS_JOB_WORKERS
     max_pending_synthesis_jobs: int = DEFAULT_MAX_PENDING_SYNTHESIS_JOBS
     alignment_job_workers: int = DEFAULT_ALIGNMENT_JOB_WORKERS
@@ -357,6 +366,19 @@ class ServerConfig:
         max_inflight = _parse_positive_int(
             str(overrides.get("max_inflight", self.max_inflight)),
             "max_inflight",
+        )
+        gpu_memory = GpuMemoryConfig(
+            reserve_mib=_parse_positive_int(
+                str(overrides.get("gpu_memory_reserve_mib", self.gpu_memory.reserve_mib)),
+                "gpu_memory.reserve_mib",
+            ),
+            requirements_mib={
+                **self.gpu_memory.requirements_mib,
+                **{
+                    model: _parse_positive_int(str(requirement), f"gpu_memory.requirements_mib.{model}")
+                    for model, requirement in overrides.get("gpu_memory_requirements_mib", {}).items()
+                },
+            },
         )
         synthesis_job_workers = _parse_positive_int(
             str(overrides.get("synthesis_job_workers", self.synthesis_job_workers)),
@@ -447,6 +469,7 @@ class ServerConfig:
             max_workers=max_workers,
             max_message_bytes=max_message_bytes,
             max_inflight=max_inflight,
+            gpu_memory=gpu_memory,
             synthesis_job_workers=synthesis_job_workers,
             max_pending_synthesis_jobs=max_pending_synthesis_jobs,
             alignment_job_workers=alignment_job_workers,

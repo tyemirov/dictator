@@ -11,7 +11,7 @@ from typing import Any, Sequence
 class SynthesisEngine(str, Enum):
     """Supported speech synthesis engines."""
 
-    QWEN3 = "qwen3"
+    HIGGS_TTS3 = "higgs_tts3"
     SILERO_RU = "silero_ru"
     POCKET_TTS = "pocket_tts"
 
