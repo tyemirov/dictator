@@ -311,6 +311,15 @@ class HiggsGrpcIntegrationTests(ControlledServerCase):
                     )
         self.assertEqual(recorded(self.root, "starts"), [])
 
+    def test_a_reference_without_audio_is_refused(self):
+        code = "dictator.synthesis.higgs_tts3.reference_audio_invalid"
+        empty = self.store.write_artifact([tone_wav(0.0)], filename="empty.wav", media_type="audio/wav")
+        self.assert_error(
+            grpc.StatusCode.INVALID_ARGUMENT, code, lambda: self.synthesize(speaker_artifact_id=empty.artifact_id)
+        )
+        self.assertEqual(self.job(speaker_artifact_id=empty.artifact_id).error_code, code)
+        self.assertEqual(recorded(self.root, "starts"), [])
+
     def test_a_cancellation_and_a_deadline_stop_the_generation(self):
         self.synthesize()
         set_behavior(self.root, wait=True)

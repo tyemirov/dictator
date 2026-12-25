@@ -82,14 +82,19 @@ def reference_data_url(path: Path) -> str:
             ) from exc
         with wave.open(str(wav_path)) as recording:
             audio_format = recording.getparams()
+            if not audio_format.nframes:
+                raise ValidationError(
+                    "dictator.synthesis.higgs_tts3.reference_audio_invalid",
+                    "the reference audio of speaker_artifact_id contains no audio",
+                )
+            seconds = audio_format.nframes / audio_format.framerate
+            if seconds > MAXIMUM_REFERENCE_SECONDS:
+                raise ValidationError(
+                    "dictator.synthesis.higgs_tts3.reference_audio_too_long",
+                    f"the reference audio of speaker_artifact_id has {seconds:.1f} s, "
+                    f"and higgs_tts3 accepts a maximum of {MAXIMUM_REFERENCE_SECONDS} s",
+                )
             speech = recording.readframes(audio_format.nframes)
-        seconds = audio_format.nframes / audio_format.framerate
-        if seconds > MAXIMUM_REFERENCE_SECONDS:
-            raise ValidationError(
-                "dictator.synthesis.higgs_tts3.reference_audio_too_long",
-                f"the reference audio of speaker_artifact_id has {seconds:.1f} s, "
-                f"and higgs_tts3 accepts a maximum of {MAXIMUM_REFERENCE_SECONDS} s",
-            )
     silence = bytes(int(audio_format.framerate * REFERENCE_END_SILENCE_SECONDS) * audio_format.sampwidth)
     reference = io.BytesIO()
     with wave.open(reference, "wb") as recording:
