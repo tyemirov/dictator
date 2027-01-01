@@ -7,7 +7,7 @@ Two small, self-contained Python utilities:
 | Script           | Purpose                                                                                                                                                                                                                                       |
 |------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | **`extract.py`** | Carve out the **clearest window** (default 20 s) from a noisy archival recording using Whisper ASR confidence + SNR heuristics, with a speaker-diarization model provided by `pyannote.audio`, then output a peak-normalised 24 kHz mono WAV. |
-| **`main.py`**    | Feed that reference sample (or any WAV/MP3) plus its transcript to **Higgs TTS 3** and synthesise arbitrarily long speech from plain text – again to a peak-normalised 24 kHz mono WAV.                                                     |
+| **`main.py`**    | Give **Higgs TTS 3** a WAV or MP3 sample, its transcript and a passage. Use plain text or [expressive controls](docs/higgs-controls.md) for the passage. The output is a peak-normalized 24 kHz mono WAV. |
 
 ---
 
@@ -75,6 +75,10 @@ python main.py \
        --output output/narration.wav \
        --length 3m
 ```
+
+To direct the reading, put a line such as `<|emotion:awe|>“A star!”` in the passage file
+and add `--text-format higgs_control_tokens` to the command.
+The default is `plain_text`. Keep `--sample-text` in plain text for both formats.
 
 ### GPU requirement
 
@@ -211,12 +215,9 @@ Use the blocking convenience methods by default. For explicit submit/get/wait jo
 
 ### Speech v1 bindings
 
-Dictator uses the Python bindings in `dictator/speech/v1/`.
-[The generator](scripts/generate_grpc_stubs.py) pins the seven Speech v1 schemas to
-the [schema commit](https://github.com/tyemirov/dictator/tree/2f45786665c30c039be084ce57df7136a6545625/proto/dictator/speech/v1).
-It reads the schemas from local Git history into a temporary directory.
-If a shallow clone lacks that commit, run `git fetch origin 2f45786665c30c039be084ce57df7136a6545625`.
-Merge a branch that adds a schema commit with a merge commit. A squash or rebase removes the pinned commit from history.
+The seven [Speech v1 schemas](proto/dictator/speech/v1) are the source of the wire contract.
+[The generator](scripts/generate_grpc_stubs.py) reads them from the checkout and writes
+the Python bindings to `dictator/speech/v1/`. Other clients can generate bindings from the same inputs.
 
 Regenerate the Python files and verify the result with the pinned tools in `tools/proto-python`.
 
@@ -226,8 +227,7 @@ make proto-check
 ```
 
 `make proto-check` reports missing, modified, and obsolete bindings without changing the source files.
-Pull requests and `make ci` run this check. To adopt a new schema revision, update
-`SCHEMA_COMMIT` and regenerate the bindings in the same change.
+Pull requests and `make ci` run this check. Regenerate the bindings in the same change as the schemas.
 
 Dictator publishes the service image only. See the [Go SDK release history](docs/go-sdk-publication.md)
 for the last published module.
@@ -317,15 +317,13 @@ python -m demo.voice_clone_web.app --host 127.0.0.1 --port 8080
 
 Then open `http://127.0.0.1:8080` and record a voice sample. The browser does not hold the Dictator auth token; the backend bridge reads `DICTATOR_GRPC_AUTH_TOKEN` from its environment.
 
-The page asks the user to read:
+Read this passage as if you were telling a bedtime story to someone you love. Keep it under 30 seconds.
 
-> I grew up near a busy street, so even now I sleep best with a little noise in the distance.
-> My friends know I speak quickly when I am excited, slow down when I am serious, and laugh before I finish the punch line.
-> On cold mornings I want strong coffee, warm light, and ten quiet minutes to think.
-> If you know me well, you can hear the difference between my polite voice, my tired voice, and the one I use when I am truly delighted.
+> At the edge of the forest stood a little house with a blue door. Every evening, an old woman left a bowl of milk on the step. One night, someone knocked. “Who’s there?” she asked. A tiny voice answered, “It’s me! I’ve come to return your bowl.”
 
 The browser page no longer chooses the Dictator gRPC target. The backend bridge owns that connection and, in Docker, always talks to the internal alias `dictator-grpc:50051`.
 The demo uses Higgs TTS 3 only, so the full recorded sample plus its fixed transcript go directly into the voice-cloning request.
+Choose **Natural** to hear the plain reading. **Warm**, **Wonder**, **Whisper** and **Slow** apply [delivery controls](docs/higgs-controls.md) to the selected passage.
 
 For a Dockerized test page using `ghttp` as the frontend and the existing Python HTTP bridge behind `/api`, provide a local TLS certificate and key and start:
 
@@ -457,7 +455,7 @@ optional arguments
 
 * Input text is **cleaned** (Unicode NFKC, whitespace collapsed).
 * Voice cloning uses **Higgs TTS 3** only. See [its installation and conditions of use](#higgs-tts-3).
-* Higgs TTS 3 uses the full speaker sample plus its transcript, and speaks complete sentences in chunks of at most 400 characters. Japanese, Korean, and Chinese chunks have at most 130 characters. This value was not measured.
+* Higgs TTS 3 uses the full speaker sample plus its plain transcript. Chunks have at most 400 spoken characters. Japanese, Korean, and Chinese use an estimated limit of 130. The [explicit target format](docs/higgs-controls.md) applies controls per sentence and keeps them out of the timeline.
 * The gRPC synthesis service defaults `language_code=ru` requests with no explicit engine and no reference-speaker fields to **Silero `v5_6_ru`** at 24 kHz, using preset speaker `baya` unless `preset_speaker` is set to another discovered Silero speaker (`aidar`, `baya`, `kseniya`, `eugene`, or `xenia`); callers can discover Silero preset speakers with `ListSynthesisVoices`, request another positive output sample rate with `audio_format.sample_rate_hz`, and pass Silero-only SSML via `text_format=SYNTHESIS_TEXT_FORMAT_SSML` for `<break>`, `<prosody>`, `<p>`, and `<s>` controls.
 * The gRPC synthesis service also has **Pocket TTS**. It has one female narrator for `en`, `fr`, `es`, and `ru`, and it needs no reference sample. A request must select it with `SYNTHESIS_ENGINE_POCKET_TTS`:
 

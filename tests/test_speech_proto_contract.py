@@ -4,6 +4,15 @@ from dictator.speech.v1 import alignment_pb2, common_pb2, subtitle_pb2, transcri
 
 
 class SpeechProtoContractTests(unittest.TestCase):
+    def test_explicit_higgs_controls_round_trip_on_text_format(self) -> None:
+        self.assertEqual(voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS, 3)
+        request = voice_pb2.SynthesizeSpeechRequest(
+            text="<|emotion:awe|>So many stars!",
+            text_format=voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS,
+        )
+        self.assertEqual(request.DESCRIPTOR.fields_by_name["text_format"].number, 11)
+        self.assertEqual(voice_pb2.SynthesizeSpeechRequest.FromString(request.SerializeToString()), request)
+
     def test_the_engines_keep_their_values_and_value_one_is_retired(self) -> None:
         self.assertEqual(voice_pb2.SYNTHESIS_ENGINE_SILERO_RU, 2)
         self.assertEqual(voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3, 3)

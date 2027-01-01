@@ -18,11 +18,14 @@ from typing import Callable, Protocol, Sequence
 from dictator.runtime.cancellation import STOP_CHECK_SECONDS, cancellable_lock
 from dictator.runtime.errors import CanceledError, ProcessingError, ValidationError
 from dictator.runtime.gpu_memory import HIGGS_TTS3, GpuMemoryCoordinator, LoadedModel, Turn
-from dictator.synthesis.models import SynthesisChunk, SynthesisedAudioChunk, SynthesisEngine, SynthesisRequest
+from dictator.synthesis.models import (
+    SynthesisChunk, SynthesisedAudioChunk, SynthesisEngine, SynthesisRequest, SynthesisTextFormat,
+)
 from dictator.synthesis.stop import StopCheck, never_stop
 
 from . import MODEL_NAME, SAMPLE_RATE_HZ
 from .audio import read_speech, speech_defect
+from .controls import controlled_chunks, require_plain, spoken_words
 from .files import model_files, verify_model_files
 from .server import HiggsServer, server_command, server_environment
 from .text import pack_chunks, token_limit
@@ -114,14 +117,18 @@ class HiggsTTS3Session:
         reference_text: str,
         speak: Callable[[dict[str, object]], bytes],
         release: Callable[[], None],
+        text_format: SynthesisTextFormat = SynthesisTextFormat.AUTO,
     ) -> None:
         self._language = language
         self._reference_audio = reference_audio
         self._reference_text = reference_text
         self._speak = speak
         self._release = release
+        self._controlled = text_format == SynthesisTextFormat.HIGGS_CONTROL_TOKENS
 
     def build_chunks(self, text: str) -> Sequence[SynthesisChunk]:
+        if self._controlled:
+            return controlled_chunks(self._language, text)
         return pack_chunks(self._language, text)
 
     def refine_chunk(self, chunk: SynthesisChunk) -> Sequence[SynthesisChunk]:
@@ -137,7 +144,9 @@ class HiggsTTS3Session:
         import numpy as np
 
         spoken_text = " ".join(text.split())
-        limit = token_limit(self._language, spoken_text)
+        if not self._controlled:
+            require_plain("text", spoken_text)
+        limit = token_limit(self._language, spoken_words(spoken_text) if self._controlled else spoken_text)
         for seed in range(FIRST_SEED, FIRST_SEED + SPEECH_ATTEMPTS):
             samples = read_speech(
                 self._speak(
@@ -197,6 +206,7 @@ class HiggsTTS3Backend:
         gpu_memory.add_pool(self)
 
     def open_session(self, request: SynthesisRequest, should_stop: StopCheck = never_stop) -> HiggsTTS3Session:
+        require_plain("speaker_transcript_text", request.speaker_transcript_text)
         reference_audio = reference_data_url(request.speaker_wav)
         server = self._lease_server(should_stop)
         return HiggsTTS3Session(
@@ -205,6 +215,7 @@ class HiggsTTS3Backend:
             reference_text=" ".join(request.speaker_transcript_text.split()),
             speak=partial(self._speak, server, should_stop),
             release=self._release_lease,
+            text_format=request.text_format,
         )
 
     def loaded_models(self) -> Sequence[LoadedModel]:

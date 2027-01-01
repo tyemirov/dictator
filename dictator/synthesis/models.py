@@ -22,6 +22,7 @@ class SynthesisTextFormat(str, Enum):
     AUTO = "auto"
     PLAIN_TEXT = "plain_text"
     SSML = "ssml"
+    HIGGS_CONTROL_TOKENS = "higgs_control_tokens"
 
 
 @dataclass(frozen=True)

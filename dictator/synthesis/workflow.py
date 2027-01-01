@@ -11,7 +11,7 @@ from dictator.runtime import CanceledError, ValidationError
 from dictator.storage import ArtifactAudioMetadata, ArtifactRecord, LocalArtifactStore
 
 from .higgs import LANGUAGES as HIGGS_TTS3_LANGUAGES
-from .higgs.text import has_control_token
+from .higgs.controls import controlled_chunks, reject_control_tokens, require_plain
 from .models import (
     DEFAULT_SYNTHESIS_AUDIO_FORMAT,
     SILERO_RU_SYNTHESIS_AUDIO_FORMAT,
@@ -105,13 +105,16 @@ def check_higgs_tts3_transcript(speaker_transcript_text: str | None) -> None:
             "dictator.synthesis.higgs_tts3.reference_text_required",
             "speaker_transcript_text is required for higgs_tts3 synthesis",
         )
-    _refuse_control_token("speaker_transcript_text", speaker_transcript_text)
+    require_plain("speaker_transcript_text", speaker_transcript_text)
 
 
-def check_higgs_tts3_text(text: str) -> None:
-    if looks_like_ssml(text):
-        raise _higgs_tts3_ssml_error()
-    _refuse_control_token("text", text)
+def check_higgs_tts3_text(
+    text: str, text_format: SynthesisTextFormat = SynthesisTextFormat.AUTO, language: str = "en",
+) -> None:
+    if text_format == SynthesisTextFormat.HIGGS_CONTROL_TOKENS:
+        controlled_chunks(language, text)
+        return
+    require_plain("text", text)
     _require_speech(text)
 
 
@@ -138,15 +141,7 @@ def _check_higgs_tts3_options(
 
 
 def _higgs_tts3_ssml_error() -> ValidationError:
-    return ValidationError("dictator.synthesis.higgs_tts3.ssml_unsupported", "higgs_tts3 accepts plain text only")
-
-
-def _refuse_control_token(field: str, text: str) -> None:
-    if has_control_token(text):
-        raise ValidationError(
-            "dictator.synthesis.higgs_tts3.control_token_unsupported",
-            f"higgs_tts3 does not accept control tokens (`<|`) in {field}",
-        )
+    return ValidationError("dictator.synthesis.higgs_tts3.ssml_unsupported", "higgs_tts3 does not accept SSML")
 
 
 def _require_speech(text: str) -> None:
@@ -173,6 +168,11 @@ def prepare_synthesis_request(
         raise ValidationError(
             "dictator.synthesis.duration_invalid",
             "max_duration_seconds must be zero or a positive number",
+        )
+    if text_format == SynthesisTextFormat.HIGGS_CONTROL_TOKENS and engine != SynthesisEngine.HIGGS_TTS3:
+        raise ValidationError(
+            "dictator.synthesis.higgs_tts3.control_format_unsupported",
+            "Higgs control tokens require the higgs_tts3 engine",
         )
     speaker = None
     if engine == SynthesisEngine.HIGGS_TTS3:
@@ -202,7 +202,9 @@ def prepare_synthesis_request(
             "text or text_artifact_id is required",
         )
     if engine == SynthesisEngine.HIGGS_TTS3:
-        check_higgs_tts3_text(resolved_text)
+        check_higgs_tts3_text(resolved_text, text_format, language_code)
+    else:
+        reject_control_tokens("text", resolved_text)
     if engine == SynthesisEngine.POCKET_TTS:
         if looks_like_ssml(resolved_text):
             raise _pocket_tts_ssml_error()

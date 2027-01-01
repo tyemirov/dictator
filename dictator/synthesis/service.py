@@ -606,7 +606,9 @@ class SpeechSynthesisService:
         # Pocket TTS has its own text rules. They need the paragraphs and the
         # `…` characters that clean() removes, and they set the pauses.
         own_text_rules = request.engine == SynthesisEngine.POCKET_TTS
-        prepared = request if own_text_rules else replace(request, text=clean(request.text))
+        # Controlled Higgs text uses original line boundaries and literal Unicode punctuation.
+        preserve_text = own_text_rules or request.text_format == SynthesisTextFormat.HIGGS_CONTROL_TOKENS
+        prepared = request if preserve_text else replace(request, text=clean(request.text))
         session = self._resolve_backend(prepared.engine).open_session(prepared, should_stop)
         try:
             return self._synthesise_chunks(

@@ -16,7 +16,7 @@ The Python helper surface currently exported from `dictator.client` is:
 
 Result and job dataclasses are also exported for those clients.
 
-The [pinned Speech v1 schemas](../README.md#speech-v1-bindings) define the wire contract.
+The [Speech v1 schemas](../proto/dictator/speech/v1) define the wire contract.
 Dictator ships the generated Python bindings. Other clients can generate bindings
 from the same schema revision. Dictator has retired [Go SDK publication](go-sdk-publication.md).
 
@@ -332,7 +332,7 @@ Important arguments:
 - `speaker_transcript_text`
 - `preset_speaker`: optional preset voice for preset-speaker engines
 - `audio_format`: optional requested output format
-- `text_format`: optional text markup declaration; use `SYNTHESIS_TEXT_FORMAT_SSML` only for Silero Russian SSML requests
+- `text_format` selects the target syntax. Use `SYNTHESIS_TEXT_FORMAT_SSML` for Silero Russian SSML and `SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS` for explicit Higgs delivery controls.
 
 Rules:
 
@@ -440,7 +440,7 @@ Higgs TTS 3 speaks a text with the voice of a reference recording. Set `synthesi
 - `speaker_artifact_id` names the uploaded reference recording. `speaker_transcript_text` contains its exact words.
 - The reference recording has a maximum duration of 30 seconds. Its transcript must contain only the words in this recording. Dictator adds 0.5 seconds of silence to the end of the recording, because Higgs can lose the first word of a chunk without it.
 - `language_code` accepts the languages of the model card. An empty value means English.
-- The text and the transcript must be plain text. The service rejects SSML, `preset_speaker`, and control tokens such as `<|emotion:anger|>`.
+- The target defaults to plain text. Only `SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS` enables [expressive controls](higgs-controls.md) in `text` or `text_artifact_id`. The transcript always requires plain text. Higgs rejects SSML and `preset_speaker`.
 - The first request after a start of the model server takes 78 s to 95 s more. Use `submit_synthesize_job(...)` for these requests.
 
 The service returns `INVALID_ARGUMENT` for a request that breaks these rules.
@@ -448,6 +448,33 @@ A missing or damaged model, or insufficient GPU memory, gives `FAILED_PRECONDITI
 The `x-dictator-error-code` trailer contains the exact cause.
 
 Use only voices with the recorded consent of the speaker. Read the [conditions of use](../dictator/synthesis/higgs/NOTICE.md).
+
+For a controlled reading, use the same format on `synthesize` or `submit_synthesize_job`.
+This example uses emotion, style, speed, pitch, expressiveness, a pause and a sound with its written cue.
+Supply an authenticated `SynthesisClient`, the uploaded speaker artifact ID and the exact transcript.
+
+```python
+from dictator.speech.v1 import voice_pb2
+
+job = client.submit_synthesize_job(
+    synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
+    speaker_artifact_id=speaker_artifact_id,
+    speaker_transcript_text=transcript,
+    language_code="en",
+    text_format=voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS,
+    text=(
+        "<|emotion:awe|><|style:whispering|>“A star!” "
+        "<|prosody:speed_slow|><|prosody:pitch_low|><|prosody:expressive_high|>"
+        "Watch the sky <|prosody:pause|> over the lake. "
+        "<|sfx:laughter|>Haha, there it is!"
+    ),
+    include_timeline=True,
+)
+```
+
+The timeline keeps `Haha, there it is!` and the original words of the other sentences.
+The controls affect only the render. The [versioned fixtures](higgs-controls-v1.json) give
+the expected text and the individual validation codes.
 
 #### Pocket TTS
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 import hashlib
 import io
 import json
@@ -188,6 +189,33 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(chunk.duration_seconds, 1.0)
         self.assertEqual(len(logs.output), 2)
         self.assertNotIn("Good evening", "".join(logs.output))
+
+    def test_controlled_retries_keep_the_target_words_and_token_budget(self):
+        request = replace(self.request(), text_format=SynthesisTextFormat.HIGGS_CONTROL_TOKENS)
+        session = self.backend().open_session(request)
+        self.addCleanup(session.close)
+        words = "She stood at the open gate and listened for the steps of her friend."
+        target = "<|emotion:awe|>" + words.replace("and", "<|prosody:pause|> and")
+        chunk, = session.build_chunks(target)
+        self.assertEqual(session.refine_chunk(chunk), (chunk,))
+        self.assertEqual(chunk.timeline_text, words)
+        self.servers[0].content = {626: tone_wav(0.5, silence_seconds=3.0)}
+        with self.assertLogs(level="WARNING"):
+            session.synthesise_chunk(chunk.text)
+        requests = self.servers[0].bodies
+        self.assertEqual([body["seed"] for body in requests], [626, 627])
+        for body in requests:
+            self.assertEqual(body["input"], target)
+            self.assertEqual(body["max_new_tokens"], text.token_limit("en", words))
+            self.assertEqual(body["ref_text"], "Words of the speaker.")
+
+    def test_a_direct_plain_chunk_cannot_send_a_control_to_the_model(self):
+        session = self.backend().open_session(self.request())
+        self.addCleanup(session.close)
+        with self.assertRaises(ValidationError) as caught:
+            session.synthesise_chunk("<|emotion:awe|>Look!")
+        self.assertEqual(caught.exception.code, "dictator.synthesis.higgs_tts3.control_token_unsupported")
+        self.assertEqual(self.servers[0].bodies, [])
 
     def test_a_chunk_that_is_never_complete_gives_a_typed_error(self):
         session = self.backend().open_session(self.request())

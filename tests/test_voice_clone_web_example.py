@@ -115,21 +115,42 @@ class FakeChannel:
 
 
 class VoiceCloneWebExampleTests(unittest.TestCase):
-    def test_load_index_html_mentions_genesis(self):
+    def test_page_pairs_the_story_sample_with_the_higgs_transcript(self):
         html = app.load_index_html()
-        self.assertIn("Read classic passages in your own cloned voice", html)
-        self.assertIn("I grew up near a busy street", html)
-        self.assertIn("the one I use when I am truly delighted", html)
-        self.assertIn("Higgs TTS 3 is the only voice cloning engine in this demo", html)
-        self.assertIn('option value="alice"', html)
-        self.assertIn('option value="woods"', html)
+        expected_story = (
+            "At the edge of the forest stood a little house with a blue door. "
+            "Every evening, an old woman left a bowl of milk on the step. "
+            "One night, someone knocked. “Who’s there?” she asked. "
+            "A tiny voice answered, “It’s me! I’ve come to return your bowl.”"
+        )
+        self.assertEqual(app.VOICE_SAMPLE_TEXT, expected_story)
+        self.assertIn("Read this passage as if you were telling a bedtime story to someone you love.", html)
+        self.assertIn(f'>{app.VOICE_SAMPLE_TEXT}</div>', html)
+        self.assertIn("under 30 seconds", html)
+        self.assertIn("Higgs TTS 3", html)
+        self.assertIn("https://www.boson.ai/higgs-audio", html)
+        self.assertIn("recorded consent", html)
+        self.assertIn("may retain", html)
+        self.assertNotIn("backend bridge", html)
         self.assertNotIn("Dictator gRPC URL", html)
         self.assertNotIn("Language Code", html)
         self.assertNotIn("Auth Token", html)
-        self.assertIn("Record your voice sample", html)
+
+    def test_page_has_two_steps_and_starts_with_empty_players_hidden(self):
+        html = app.load_index_html()
+        self.assertIn("Record your voice", html)
         self.assertIn('class="sample-script"', html)
+        self.assertIn("Choose a passage", html)
+        self.assertIn('id="record-toggle"', html)
+        self.assertIn('id="recording-time"', html)
+        self.assertIn('id="sample-playback" hidden', html)
+        self.assertIn('id="reading-playback" hidden', html)
         self.assertIn("generatedAudio.load();", html)
         self.assertIn("clearGeneratedPlayback();", html)
+        for preset in app.RENDER_PRESETS.values():
+            with self.subTest(preset=preset.preset_id):
+                self.assertIn(f'option value="{preset.preset_id}">{preset.label}</option>', html)
+                self.assertIn(preset.text.strip(), html)
 
     def test_parse_grpc_target_accepts_host_port_only(self):
         self.assertEqual(app.parse_grpc_target("localhost:50051"), "localhost:50051")
@@ -284,6 +305,23 @@ class VoiceCloneWebExampleTests(unittest.TestCase):
         synth_kwargs = fake_synthesis_client.synthesize_calls[0]
         self.assertEqual(synth_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3)
         self.assertEqual(synth_kwargs["speaker_transcript_text"], app.VOICE_SAMPLE_TEXT)
+        self.assertEqual(synth_kwargs["text_format"], voice_pb2.SYNTHESIS_TEXT_FORMAT_PLAIN_TEXT)
+
+    def test_delivery_is_selected_by_name_and_applies_to_each_target_sentence(self):
+        html = app.load_index_html()
+        self.assertIn('for="delivery"', html)
+        self.assertIn('id="delivery"', html)
+        for preset in app.RENDER_PRESETS.values():
+            for delivery, prefix in app.DELIVERY_CONTROLS.items():
+                with self.subTest(preset=preset.preset_id, delivery=delivery):
+                    self.assertIn(f'option value="{delivery}"', html)
+                    target = app.reading_target(preset, delivery)
+                    self.assertEqual(target.text_format, voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS)
+                    lines = target.text.splitlines()
+                    self.assertTrue(lines and all(line.startswith(prefix) for line in lines))
+                    self.assertEqual(target.text.replace(prefix, "").split(), preset.text.split())
+        with self.assertRaises(app.ExampleRequestError):
+            app.reading_target(app.RENDER_PRESETS["alice"], "<|style:whispering|>")
 
     def test_synthesize_selected_reading_requires_audio(self):
         with self.assertRaisesRegex(app.ExampleRequestError, "voice sample"):
@@ -317,6 +355,7 @@ class VoiceCloneWebExampleTests(unittest.TestCase):
                 audio_filename="voice.webm",
                 audio_media_type="audio/webm",
                 render_preset_id="woods",
+                delivery="whisper",
             )
             status = app.get_selected_reading_job(
                 dictator_url="dictator-grpc:50051",
@@ -330,6 +369,8 @@ class VoiceCloneWebExampleTests(unittest.TestCase):
         self.assertEqual(submit_kwargs["speaker_artifact_id"], "source-artifact")
         self.assertEqual(submit_kwargs["synthesis_engine"], voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3)
         self.assertEqual(submit_kwargs["speaker_transcript_text"], app.VOICE_SAMPLE_TEXT)
+        self.assertEqual(submit_kwargs["text_format"], voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS)
+        self.assertIn("<|style:whispering|>Whose woods", submit_kwargs["text"])
         self.assertIn("Whose woods these are I think I know.", submit_kwargs["text"])
         self.assertEqual(status.job_id, "deadbeef")
         self.assertEqual(status.estimated_total_chunks, 4)

@@ -3,497 +3,485 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Voice Clone Demo</title>
+    <title>A story in your voice · Dictator</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath stroke='%23b5382d' stroke-linecap='round' stroke-width='4' d='M4 14v4m6-9v14m6-19v24m6-18v12m6-8v4'/%3E%3C/svg%3E" />
     <style>
       :root {
-        --paper: #f4ecdc;
-        --ink: #201715;
-        --accent: #9b3d2f;
-        --accent-soft: #d89b68;
-        --panel: rgba(255, 250, 240, 0.88);
-        --shadow: rgba(32, 23, 21, 0.18);
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      body {
-        margin: 0;
-        min-height: 100vh;
-        font-family: Georgia, "Times New Roman", serif;
+        --ink: #292723;
+        --muted: #6c665e;
+        --accent: #a6372c;
+        --line: #e4dfd5;
+        --paper: #fffefa;
+        --serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+        font: 100%/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         color: var(--ink);
-        background:
-          radial-gradient(circle at top left, rgba(255, 245, 215, 0.9), transparent 30%),
-          linear-gradient(135deg, #e8d8b3, #f5efe4 40%, #d8c6a1 100%);
+        background: #f7f5ee;
       }
 
-      main {
-        width: min(980px, calc(100% - 2rem));
-        margin: 2rem auto 3rem;
-        display: grid;
-        gap: 1.25rem;
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      h1, h2, p, body { margin: 0; }
+      button, select { font: inherit; cursor: pointer; }
+      button:disabled, select:disabled { cursor: default; }
+      a { color: inherit; text-underline-offset: 3px; }
+      a:hover { color: var(--accent); }
+      :focus-visible { outline: 3px solid #286877; outline-offset: 4px; }
+      svg { display: block; }
+      .icon {
+        width: 1.25rem;
+        height: 1.25rem;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 1.65;
       }
 
-      .hero,
-      .panel {
-        background: var(--panel);
-        border: 1px solid rgba(32, 23, 21, 0.1);
-        border-radius: 20px;
-        box-shadow: 0 18px 40px var(--shadow);
-        backdrop-filter: blur(8px);
-      }
-
-      .hero {
-        padding: 1.75rem;
-      }
-
-      .hero h1 {
-        margin: 0;
-        font-size: clamp(2.3rem, 4vw, 4rem);
-        line-height: 0.95;
-      }
-
-      .hero p {
-        max-width: 52rem;
-        font-size: 1.05rem;
-      }
-
-      .hero strong {
-        color: var(--accent);
-      }
-
-      .grid {
-        display: grid;
-        gap: 1.25rem;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      }
-
-      .panel {
-        padding: 1.25rem;
-      }
-
-      h2 {
-        margin: 0;
-        font-size: 1.55rem;
-        line-height: 1.05;
-      }
-
-      label {
-        display: block;
-        margin-bottom: 0.35rem;
-        font-weight: 700;
-        letter-spacing: 0.03em;
-        text-transform: uppercase;
-        font-size: 0.78rem;
-      }
-
-      input,
-      select,
-      textarea,
-      button {
-        width: 100%;
-        font: inherit;
-      }
-
-      input,
-      select {
-        padding: 0.8rem 0.9rem;
-        border-radius: 12px;
-        border: 1px solid rgba(32, 23, 21, 0.18);
-        background: rgba(255, 255, 255, 0.78);
-      }
-
-      textarea,
-      .sample-script {
-        min-height: 12rem;
-        padding: 1rem;
-        border-radius: 14px;
-        border: 1px solid rgba(32, 23, 21, 0.12);
-        background: #fffdf7;
-      }
-
-      textarea {
-        resize: vertical;
-      }
-
-      .sample-script {
-        white-space: pre-wrap;
-        line-height: 1.7;
-        user-select: text;
-      }
-
-      .stack {
-        display: grid;
-        gap: 0.9rem;
-      }
-
-      .buttons {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 0.75rem;
-      }
-
-      button {
-        border: 0;
-        border-radius: 999px;
-        padding: 0.85rem 1rem;
-        cursor: pointer;
-        color: #fffaf2;
-        background: linear-gradient(135deg, var(--accent), #672118);
-        transition: transform 160ms ease, box-shadow 160ms ease;
-        box-shadow: 0 12px 20px rgba(103, 33, 24, 0.24);
-      }
-
-      button.secondary {
-        background: linear-gradient(135deg, #7b6b56, #46352c);
-      }
-
-      button:disabled {
-        opacity: 0.55;
-        cursor: not-allowed;
-        box-shadow: none;
-      }
-
-      button:not(:disabled):hover {
-        transform: translateY(-1px);
-      }
-
-      audio {
-        width: 100%;
-      }
-
-      .status {
-        min-height: 1.5rem;
-        font-weight: 700;
-      }
-
-      .status.error {
-        color: #8a1d12;
-      }
-
-      .status.ok {
-        color: #28592e;
-      }
-
-      .progress-panel {
-        display: grid;
-        gap: 0.45rem;
-      }
-
-      .progress-panel[hidden] {
-        display: none;
-      }
-
-      .progress-panel progress {
-        width: 100%;
-        height: 0.9rem;
-        accent-color: #244b5a;
-      }
-
-      .progress-meta {
-        font-size: 0.88rem;
-        color: rgba(32, 23, 21, 0.72);
-      }
-
-      .download {
-        display: inline-flex;
+      main { width: min(66rem, 93%); margin: clamp(1.8rem, 5vh, 4rem) auto 2rem; }
+      header { position: relative; padding: 0 0 1.8rem .25rem; isolation: isolate; }
+      .brand {
+        display: flex;
         align-items: center;
-        justify-content: center;
-        width: 100%;
-        text-decoration: none;
-        color: #fffaf2;
-        background: linear-gradient(135deg, #244b5a, #10212a);
-        border-radius: 999px;
-        padding: 0.85rem 1rem;
-        box-shadow: 0 12px 20px rgba(16, 33, 42, 0.22);
-      }
-
-      .download[hidden] {
-        display: none;
-      }
-
-      .eyebrow {
-        font-size: 0.78rem;
-        letter-spacing: 0.18em;
+        gap: .6rem;
+        font-size: .78rem;
+        font-weight: 650;
+        letter-spacing: .2em;
         text-transform: uppercase;
-        color: rgba(32, 23, 21, 0.72);
       }
+      .brand svg { color: var(--accent); width: 1.8rem; height: 1.8rem; stroke-width: 3.3; }
+      h1 {
+        margin: .75rem 0 .45rem;
+        font: 500 clamp(2.7rem, 5vw, 4.35rem)/1.07 var(--serif);
+        letter-spacing: -.045em;
+      }
+      h1 em { color: var(--accent); font-weight: 400; }
+      header p { color: var(--muted); font-size: 1.02rem; }
+      .landscape { position: absolute; width: 45%; right: 0; bottom: 0; z-index: -1; }
 
-      .panel-title {
+      .studio {
         display: grid;
-        gap: 0.25rem;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 1.4rem;
+        box-shadow: 0 10px 30px #47391e08, 0 2px 4px #47391e03;
       }
-
-      .panel-title p {
-        margin: 0;
-        color: rgba(32, 23, 21, 0.78);
+      section { padding: 2rem clamp(1.6rem, 3.2vw, 2.75rem); }
+      section + section { border-left: 1px solid var(--line); }
+      h2 {
+        display: flex;
+        align-items: center;
+        gap: .85rem;
+        font: 500 1.78rem/1.2 var(--serif);
+        letter-spacing: -.03em;
       }
-
-      .record-stage {
-        display: grid;
-        justify-items: center;
-        gap: 0.9rem;
-        text-align: center;
-      }
-
-      .record-button {
-        width: min(15rem, 60vw);
-        aspect-ratio: 1;
-        margin: 0 auto;
-        padding: 0;
-        border-radius: 50%;
+      .step {
         display: grid;
         place-items: center;
-        background: radial-gradient(circle at 32% 28%, #ff8d83, #cf2f24 58%, #77120f 100%);
-        box-shadow:
-          0 24px 42px rgba(119, 18, 15, 0.28),
-          inset 0 2px 16px rgba(255, 255, 255, 0.16);
-        position: relative;
+        width: 1.85rem;
+        height: 1.85rem;
+        border-radius: 50%;
+        color: var(--accent);
+        background: #f8eae2;
+        font: 600 .86rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       }
-
+      .hint, .status, #record-state {
+        color: var(--muted);
+        font-size: .9rem;
+        overflow-wrap: anywhere;
+      }
+      .hint { margin-top: .5rem; }
+      .record-stage {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 1.9rem 0 2rem;
+      }
+      .wave { width: 100%; position: absolute; color: #cc8d75; opacity: .52; }
+      .record-button {
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: .65rem;
+        width: min(15rem, 60vw);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        border: 0;
+        position: relative;
+        color: white;
+        background: radial-gradient(ellipse at 35% 8%, #ef6150, #d5382a 62%, #ae271e);
+        box-shadow: 0 8px 17px #ab2a1c30, 0 0 0 7px var(--paper), 0 0 0 8px #efcfc2;
+        font-size: 1.13rem;
+        font-weight: 600;
+        transition: transform .18s ease, box-shadow .18s ease;
+      }
       .record-button::after {
         content: "";
         position: absolute;
-        inset: 14px;
-        border-radius: 50%;
-        border: 2px solid rgba(255, 250, 242, 0.24);
+        inset: 8px;
+        border: 1px solid #ffffff5c;
+        border-radius: inherit;
       }
-
-      .record-button-face {
-        position: relative;
-        z-index: 1;
-        display: grid;
-        justify-items: center;
-        gap: 0.75rem;
+      .record-button .icon { width: 3.1rem; height: 3.1rem; stroke-width: 1.45; }
+      .record-button:focus-visible { outline-offset: 11px; }
+      .record-button:enabled:hover { transform: translateY(-2px); }
+      .record-button:enabled:active { transform: scale(.98); }
+      .record-button:disabled { filter: saturate(.6); }
+      .record-button[aria-pressed="true"] {
+        background: #bb3026;
+        animation: pulse 1.8s ease-in-out infinite;
       }
-
-      .record-icon {
-        width: 3.8rem;
-        height: 3.8rem;
-        color: #fffaf2;
-      }
-
-      .record-icon circle,
-      .record-icon path,
-      .record-icon rect,
-      .record-icon line {
-        fill: currentColor;
-        stroke: currentColor;
-        stroke-width: 4;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-
-      .record-icon.recording {
-        display: none;
-      }
-
-      .record-button.is-recording {
-        animation: pulse 1.5s ease-in-out infinite;
-      }
-
-      .record-button.is-recording .record-icon.idle {
-        display: none;
-      }
-
-      .record-button.is-recording .record-icon.recording {
-        display: block;
-      }
-
-      .record-button-text {
-        color: #fffaf2;
-        font-size: 1rem;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-      }
-
-      .record-state {
-        margin: 0;
-        max-width: 24rem;
-        font-size: 0.98rem;
-        line-height: 1.5;
-        color: rgba(32, 23, 21, 0.84);
-      }
-
-      .actions {
-        display: grid;
-        gap: 0.75rem;
-      }
-
-      .engine-note {
-        padding: 0.95rem 1rem;
-        border-radius: 14px;
-        border: 1px solid rgba(16, 33, 42, 0.14);
-        background: linear-gradient(135deg, rgba(36, 75, 90, 0.08), rgba(16, 33, 42, 0.14));
-        line-height: 1.5;
-      }
-
-      .engine-note strong {
-        display: block;
-        margin-bottom: 0.2rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-size: 0.8rem;
-        color: #244b5a;
-      }
-
+      .record-button[aria-pressed="true"] .microphone,
+      .record-button[aria-pressed="false"] .stop { display: none; }
+      .record-button .stop { fill: currentColor; width: 2rem; height: 2rem; }
+      #recording-time { font-size: 1rem; font-weight: 500; font-variant-numeric: tabular-nums; }
       @keyframes pulse {
-        0%, 100% {
-          transform: scale(1);
-          box-shadow:
-            0 24px 42px rgba(119, 18, 15, 0.28),
-            inset 0 2px 16px rgba(255, 255, 255, 0.16);
-        }
-        50% {
-          transform: scale(1.03);
-          box-shadow:
-            0 30px 52px rgba(119, 18, 15, 0.34),
-            0 0 0 14px rgba(207, 47, 36, 0.12),
-            inset 0 2px 16px rgba(255, 255, 255, 0.16);
+        50% { box-shadow: 0 0 0 7px var(--paper), 0 0 0 8px #e4a398, 0 0 0 16px #c44d361a; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .record-button { transition: none; }
+        .record-button[aria-pressed="true"] { animation: none; }
+        .record-button:enabled:is(:hover, :active) { transform: none; }
+      }
+      #record-state:not(:empty) { margin-bottom: 1rem; text-align: center; }
+      .sample-script { font: 400 1.29rem/1.52 var(--serif); text-wrap: pretty; }
+      .reading { display: flex; flex-direction: column; min-width: 0; }
+      @media (width > 55rem) {
+        section {
+          display: grid;
+          grid-row: span 2;
+          grid-template-rows: subgrid;
+          grid-template-columns: minmax(0, 1fr);
         }
       }
-
-      @media (max-width: 640px) {
-        .buttons {
-          grid-template-columns: 1fr;
-        }
-
+      @media (width > 55rem) and (max-height: 820px) {
+        main { margin-top: 1.4rem; }
+        header { padding-bottom: 1.25rem; }
+        h1 { font-size: min(5vw, 3.5rem); margin-top: .5rem; }
+        .landscape { max-height: 100%; width: auto; max-width: 45%; }
+        section { padding-block: 1.5rem; }
+        .record-stage { margin-block: 1.7rem; }
+      }
+      .picker { position: relative; display: flex; align-items: center; margin: 1.45rem 0 1.25rem; }
+      .picker svg { position: absolute; pointer-events: none; }
+      .book { left: 1rem; color: var(--accent); }
+      .chevron { right: 1rem; }
+      select {
+        width: 100%;
+        appearance: none;
+        padding: .85rem 2.8rem .85rem 3rem;
+        background: transparent;
+        color: var(--ink);
+        font-weight: 500;
+        border: 1px solid #d5cfc2;
+        border-radius: .75rem;
+      }
+      select:enabled:hover { border-color: #a9a093; }
+      .excerpt {
+        flex: 1 1 0;
+        min-height: 14rem;
+        position: relative;
+        margin-bottom: 1.5rem;
+      }
+      #render-text {
+        position: absolute;
+        inset: 0;
+        overflow-y: auto;
+        padding: 0 1rem .5rem 0;
+        white-space: pre-line;
+        text-wrap: pretty;
+        scrollbar-color: #cec7b8 transparent;
+        scrollbar-width: thin;
+        color: #49453f;
+        font: 400 1.13rem/1.6 var(--serif);
+      }
+      #render-text::first-line { font-style: italic; color: #74685b; }
+      .excerpt::after {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+        inset: auto 10px 0 0;
+        height: 2.5rem;
+        background: linear-gradient(transparent, var(--paper));
+      }
+      .excerpt.at-end::after { display: none; }
+      .delivery {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: .5rem;
+        margin: -.6rem 0 .85rem;
+        color: var(--ink);
+        font-size: .92rem;
+      }
+      #delivery {
+        width: auto;
+        max-width: 60%;
+        padding: .55rem .65rem;
+        appearance: auto;
+        border-radius: .6rem;
+      }
+      #generate-voice {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: .7rem;
+        min-height: 3.35rem;
+        width: 100%;
+        border: 0;
+        border-radius: .8rem;
+        font-weight: 600;
+        background: #2e3c36;
+        color: white;
+      }
+      #generate-voice:enabled:hover { background: #192821; }
+      #generate-voice:disabled { background: #ebe9e2; color: #69655d; }
+      #generate-voice svg { stroke-width: 2; }
+      .status { text-align: center; margin-top: .65rem; min-height: 1.5em; }
+      .status.error, #record-state.error { color: #a02d22; font-weight: 500; }
+      progress { width: 100%; accent-color: var(--accent); height: .55rem; display: block; margin-top: .6rem; }
+      .playback { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1rem; }
+      .playback p { display: flex; justify-content: space-between; gap: .5rem; font-size: .9rem; font-weight: 600; }
+      .playback a { color: var(--accent); }
+      audio { display: block; margin-top: .7rem; width: 100%; height: 2.9rem; }
+      footer {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 1.25rem;
+        margin: 1.5rem .25rem;
+        font-size: .8rem;
+        color: var(--muted);
+      }
+      .privacy { display: flex; align-items: flex-start; gap: .7rem; }
+      .credit { text-align: right; flex-shrink: 0; }
+      .credit strong { font-weight: 600; color: #504b44; }
+      @media (max-width: 55rem) {
+        main { width: min(36rem, 94%); margin: 1.35rem auto; }
+        header { padding: 0 .65rem 1.35rem; }
+        h1 { font-size: clamp(1.98rem, 8.7vw, 3.25rem); margin-top: .65rem; }
+        header p { font-size: .92rem; }
+        .landscape { top: -.95rem; right: .4rem; width: 8.2rem; }
+        .studio { grid-template-columns: minmax(0, 1fr); border-radius: 1.15rem; }
+        section { padding: 1.5rem clamp(1.125rem, 5.5vw, 2rem); }
+        section + section { border-left: 0; border-top: 1px solid var(--line); }
+        h2 { font-size: 1.55rem; gap: .65rem; }
+        .sample-script { font-size: 1.18rem; }
+        .record-stage { margin: 1.65rem 0; }
+        .excerpt { flex-basis: 17rem; }
+        footer { flex-direction: column; margin: 1.25rem .75rem; }
+        .credit { text-align: left; }
       }
     </style>
   </head>
   <body>
     <main>
-      <section class="hero">
-        <div class="eyebrow">Dictator Example</div>
-        <h1>Read classic passages in your own cloned voice</h1>
-        <p>
-          Record a short sample and the backend bridge will send it to a running <strong>Dictator gRPC service</strong>,
-          then return a WAV file of the passage you choose read back in your voice.
-          Read the sample twice if you want a steadier clone.
-        </p>
-      </section>
+      <header>
+        <div class="brand">
+          <svg class="icon" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M3 14v4m6-9v14m7-20v26m7-19v12m6-8v4"/>
+          </svg>
+          Dictator
+        </div>
+        <h1>A story in <em>your voice</em></h1>
+        <p>Record a few lines to narrate a classic.</p>
+        <svg class="landscape" viewBox="0 0 500 185" aria-hidden="true" fill="none">
+          <defs>
+            <linearGradient id="mist">
+              <stop stop-color="white" stop-opacity="0"/>
+              <stop offset=".24" stop-color="white"/>
+              <stop offset=".86" stop-color="white"/>
+              <stop offset="1" stop-color="white" stop-opacity="0"/>
+            </linearGradient>
+            <mask id="valley"><path fill="url(#mist)" d="M0 0h500v185H0z"/></mask>
+            <g id="fir" fill="currentColor">
+              <path d="M0 0l-3 13 2-1-6 11 4-1-6 9 5-2-9 11 7-2-10 12 8-3-6 9 10-3-1 3 5-2 7 3-1-4 11 4-9-10 7 3-9-12 7 2-9-11 5 2-6-10 4 2-6-11 2 1z"/>
+              <path d="M0 19v43m-9-18 9-7 7 6m-15 7 8-6 10 8M-6 29l6-5 4 5" stroke="currentColor"/>
+              <path stroke="#f7f5ee" opacity=".52" d="M0 14v39m-8-18 8-6 5 4M-9 46l9-8 6 5M-7 51l7-5"/>
+            </g>
+            <g id="grove">
+              <use href="#fir" transform="translate(0 21) scale(.71)"/>
+              <use href="#fir" transform="translate(17 8) scale(.87)"/>
+              <use href="#fir" transform="translate(32 25) scale(.65)"/>
+              <use href="#fir" transform="translate(44 15) scale(.81)"/>
+              <use href="#fir" transform="translate(62 31) scale(.55)"/>
+            </g>
+            <pattern id="shingles" width="4" height="4" patternUnits="userSpaceOnUse">
+              <path stroke="#594b43" stroke-width="2" d="M0 1h4"/>
+            </pattern>
+          </defs>
+          <g mask="url(#valley)">
+            <circle cx="314" cy="68" r="43" fill="#e8a382"/>
+            <path fill="#ebe4d4" d="M0 125Q53 119 108 100T202 88Q250 94 278 90Q343 73 406 92T500 87V185H0Z"/>
+            <path fill="#d9ddcf" d="M0 145Q112 140 169 109T271 104Q304 118 360 100T500 94V185H0Z"/>
+            <g color="#c4cbbc">
+              <use href="#grove" transform="translate(82 96) scale(.54)"/>
+              <use href="#grove" transform="translate(118 82) scale(.63)"/>
+              <use href="#grove" transform="translate(152 77) scale(.73)"/>
+              <use href="#grove" transform="translate(198 96) scale(.55)"/>
+              <use href="#grove" transform="translate(330 70) scale(.84)"/>
+              <use href="#grove" transform="translate(376 77) scale(.72)"/>
+              <use href="#grove" transform="translate(426 68) scale(.87)"/>
+            </g>
+            <path d="M0 150Q133 97 217 119T383 107Q444 91 500 117V185H0Z" fill="#c5cdbb"/>
+            <path d="M0 177Q120 142 238 137T500 114V185H0Z" fill="#e7e3cf"/>
+            <g color="#829886">
+              <use href="#grove" transform="translate(65 105) scale(.86)"/>
+              <use href="#grove" transform="translate(111 102) scale(.83)"/>
+              <use href="#grove" transform="translate(174 81) scale(.99)"/>
+              <use href="#grove" transform="translate(336 82) scale(.92)"/>
+              <use href="#grove" transform="translate(402 75) scale(1.12)"/>
+            </g>
+            <g stroke="#685648" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M272 99q-13-4-3-11t-6-12q-24-6-17-18" opacity=".38"/>
+              <path d="M269 111V97h6v14M268 97v-3h8v3" fill="#996853"/>
+              <path fill="#f9ebd1" d="M237 145v-25l19-22 19 22v25z"/>
+              <path fill="#cfb797" d="M275 120h40v25h-40z"/>
+              <path fill="#965540" d="M231 124l24-29h42l23 29h-45l-20-24-19 24z"/>
+              <path fill="url(#shingles)" d="M259 98h37l19 23h-38z"/>
+              <path fill="#506f80" d="M249 145v-17q7-6 13 0v17z"/>
+              <path fill="#f6c177" d="M282 129h8v8h-8zm17 0h8v8h-8z"/>
+              <path d="M286 129v8m-4-4h8m13-4v8m-4-4h8M246 144h19"/>
+              <circle cx="256" cy="115" r="3" fill="#eec28d"/>
+              <path d="M200 69q6-1 10 4 0-5 7-8m-38 16q5 0 7 3 1-4 5-5m35-28q5 0 8 4 1-4 6-6"/>
+            </g>
+            <path d="M0 163Q114 129 226 143T500 127V185H0Z" fill="#c2ccb1"/>
+            <path d="M247 144c-61 11 70 14-40 41h53c73-31-61-30 5-41" fill="#faf3de"/>
+            <path d="M0 187Q117 134 217 159Q126 158 99 185M275 185Q362 136 500 152V185" fill="#97aa93"/>
+            <g color="#516e60">
+              <use href="#fir" transform="translate(160 66) scale(1.56)"/>
+              <use href="#fir" transform="translate(135 105) scale(1.06)"/>
+              <use href="#fir" transform="translate(195 95) scale(1.04)"/>
+              <use href="#fir" transform="translate(346 80) scale(1.38)"/>
+              <use href="#fir" transform="translate(382 43) scale(1.98)"/>
+              <use href="#fir" transform="translate(418 90) scale(1.35)"/>
+            </g>
+            <g stroke="#546854" opacity=".75" stroke-linecap="round">
+              <path d="M178 174l-4-4m4 4v-6m0 6 4-3m33-19-3-3m3 3 1-5m1 5 3-3m97 11-4-4m4 4v-6m1 6 3-4m-24 20-2-3m3 3v-5m0 5 4-3"/>
+              <path d="M60 168q61-13 96-6m15-3 39 3m-99 10 31-6m44 16 30-6m79-19 25-4m-3 16q35-11 61-9m-35 7 41-4m-72 19q42-12 83-10m-244 6 11-2"/>
+            </g>
+          </g>
+        </svg>
+      </header>
 
-      <section class="grid">
-        <div class="panel stack">
-          <div class="panel-title">
-            <div class="eyebrow">Step 1</div>
-            <h2>Record your voice sample</h2>
-            <p>Press the red button once to start. When it becomes a microphone, you are live. Press it again to stop.</p>
-          </div>
-          <div class="record-stage">
-            <button id="record-toggle" class="record-button" type="button" aria-pressed="false">
-              <span class="record-button-face">
-                <svg class="record-icon idle" viewBox="0 0 64 64" aria-hidden="true">
-                  <circle cx="32" cy="32" r="15"></circle>
-                </svg>
-                <svg class="record-icon recording" viewBox="0 0 64 64" aria-hidden="true">
-                  <rect x="24" y="12" width="16" height="26" rx="8"></rect>
-                  <path d="M20 31c0 7 5 12 12 12s12-5 12-12"></path>
-                  <line x1="32" y1="43" x2="32" y2="52"></line>
-                  <line x1="26" y1="52" x2="38" y2="52"></line>
-                </svg>
-                <span id="record-button-text" class="record-button-text">Record</span>
-              </span>
-            </button>
-            <p id="record-state" class="record-state">Click the record button, read the sample slowly and clearly, then click the microphone to stop.</p>
-          </div>
+      <div class="studio">
+        <section aria-labelledby="record-title">
           <div>
-            <div id="sample-text-label">
-              <label>Read This Sample</label>
+            <h2 id="record-title"><span class="step" aria-hidden="true">1</span>Record your voice</h2>
+            <p id="record-hint" class="hint">Read this passage as if you were telling a bedtime story to someone you love. Keep it under 30 seconds.</p>
+            <div class="record-stage">
+              <svg class="wave" viewBox="0 0 440 100" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2.4" aria-hidden="true">
+                <path id="bars" d="M2 49v2m6-5v8m6-12v16m6-10v4m6-12v20m6-25v30m6-19v8m6-28v48m6-36v24m6-14v4m6-24v44m6-57v70m6-55v40m6-27v14m6-21v28m6-38v48m6-41v34m6-43v52m6-63v74m6-56v38m6-28v18m6-13v8m6-10v12"/>
+                <use href="#bars" transform="translate(440 0) scale(-1 1)"/>
+              </svg>
+              <button id="record-toggle" class="record-button" type="button" aria-pressed="false" aria-describedby="record-hint">
+                <svg class="icon microphone" viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="8" y="2" width="8" height="13" rx="4"/>
+                  <path d="M4.5 11a7.5 7.5 0 0 0 15 0M12 19v3m-3 0h6"/>
+                </svg>
+                <svg class="icon stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="3"/></svg>
+                <span id="record-button-text">Record</span>
+                <span id="recording-time" aria-hidden="true" hidden></span>
+              </button>
             </div>
-            <div id="sample-text" class="sample-script" aria-labelledby="sample-text-label">I grew up near a busy street, so even now I sleep best with a little noise in the distance.
-My friends know I speak quickly when I am excited, slow down when I am serious, and laugh before I finish the punch line.
-On cold mornings I want strong coffee, warm light, and ten quiet minutes to think.
-If you know me well, you can hear the difference between my polite voice, my tired voice, and the one I use when I am truly delighted.</div>
+            <p id="record-state" role="status"></p>
+            <div id="sample-text" class="sample-script">At the edge of the forest stood a little house with a blue door. Every evening, an old woman left a bowl of milk on the step. One night, someone knocked. “Who’s there?” she asked. A tiny voice answered, “It’s me! I’ve come to return your bowl.”</div>
           </div>
-        </div>
+          <div class="playback" id="sample-playback" hidden>
+            <p>Your recording</p>
+            <audio id="recorded-audio" aria-label="Your recording" controls></audio>
+          </div>
+        </section>
 
-        <div class="panel stack">
-          <div class="panel-title">
-            <div class="eyebrow">Step 2</div>
-            <h2>Choose What To Render</h2>
-            <p>The backend bridge already has the Dictator auth token. Higgs TTS 3 will use your full recorded sample plus the fixed transcript you just read.</p>
+        <section aria-labelledby="passage-title">
+          <div class="reading">
+            <h2 id="passage-title"><span class="step" aria-hidden="true">2</span>Choose a passage</h2>
+            <div class="picker">
+              <svg class="icon book" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 6Q8 3 2 4v15q6-1 10 2 4-3 10-2V4q-6-1-10 2v15"/>
+              </svg>
+              <select id="render-preset" aria-labelledby="passage-title">
+                <option value="genesis">Genesis</option>
+                <option value="alice">Alice in Wonderland</option>
+                <option value="woods">Dark Woods</option>
+              </select>
+              <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </div>
+            <div class="excerpt">
+              <div id="render-text" aria-label="Passage preview" role="region" tabindex="0"></div>
+            </div>
+            <div class="delivery">
+              <label for="delivery">Reading style</label>
+              <select id="delivery">
+                <option value="natural">Natural</option>
+                <option value="warm">Warm</option>
+                <option value="wonder">Wonder</option>
+                <option value="whisper">Whisper</option>
+                <option value="slow">Slow</option>
+              </select>
+            </div>
+            <button id="generate-voice" type="button" aria-describedby="status" disabled>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v4m5-8v12m5-16v20m5-15v10m5-7v4"/></svg>
+              Generate reading
+            </button>
+            <progress id="generation-progress" aria-label="Reading progress" value="0" max="1" hidden></progress>
+            <p id="status" class="status" role="status">Record a sample to get started.</p>
           </div>
-          <div class="engine-note">
-            <strong>Engine</strong>
-            Higgs TTS 3 is the only voice cloning engine in this demo. This audio was created with <a href="https://www.boson.ai/higgs-audio">Boson AI's Higgs Audio</a>. Clone only your own voice, or a voice with the recorded consent of its owner.
+          <div class="playback" id="reading-playback" hidden>
+            <p><span id="reading-label"></span><a id="download-link" download>Download WAV</a></p>
+            <audio id="generated-audio" aria-label="Generated reading" controls></audio>
           </div>
-          <div>
-            <label for="render-preset">Choose The Text</label>
-            <select id="render-preset">
-              <option value="genesis">Genesis</option>
-              <option value="alice">Alice in Wonderland</option>
-              <option value="woods">Dark Woods</option>
-            </select>
-          </div>
-          <div class="actions">
-            <button id="generate-voice" type="button" disabled>Make Reading</button>
-          </div>
-          <div id="status" class="status" aria-live="polite"></div>
-          <div id="progress-panel" class="progress-panel" hidden>
-            <progress id="generation-progress" value="0" max="1"></progress>
-            <div id="progress-meta" class="progress-meta"></div>
-          </div>
-          <div>
-            <label for="render-text">Selected Reading</label>
-            <textarea id="render-text" readonly>Genesis 1:1-10, King James Version.
-In the beginning God created the heaven and the earth.
-And the earth was without form, and void; and darkness was upon the face of the deep.
-And the Spirit of God moved upon the face of the waters.
-And God said, Let there be light: and there was light.
-And God saw the light, that it was good: and God divided the light from the darkness.
-And God called the light Day, and the darkness he called Night. And the evening and the morning were the first day.
-And God said, Let there be a firmament in the midst of the waters, and let it divide the waters from the waters.
-And God made the firmament, and divided the waters which were under the firmament from the waters which were above the firmament: and it was so.
-And God called the firmament Heaven. And the evening and the morning were the second day.
-And God said, Let the waters under the heaven be gathered together unto one place, and let the dry land appear: and it was so.
-And God called the dry land Earth; and the gathering together of the waters called he Seas: and God saw that it was good.</textarea>
-          </div>
+        </section>
+      </div>
+      <footer>
+        <div class="privacy">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="10" width="14" height="11" rx="2"/>
+            <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/>
+          </svg>
+          <p>Use your own voice or get the speaker’s recorded consent.<br/>
+            Generating a reading sends your sample to Dictator, which may retain both recordings.</p>
         </div>
-      </section>
-
-      <section class="grid">
-        <div class="panel stack">
-          <div class="eyebrow">Your Sample</div>
-          <audio id="recorded-audio" controls></audio>
-        </div>
-        <div class="panel stack">
-          <div class="eyebrow">Generated Playback</div>
-          <audio id="generated-audio" controls></audio>
-          <a id="download-link" class="download" download="genesis-in-your-voice.wav" hidden>Download WAV</a>
-        </div>
-      </section>
+        <p class="credit"><strong>Higgs TTS 3</strong><br/>This audio was created with <a href="https://www.boson.ai/higgs-audio" target="_blank" rel="noopener">Boson AI's Higgs Audio</a>.</p>
+      </footer>
     </main>
 
-    <script>
-      const statusNode = document.getElementById("status");
-      const recordButton = document.getElementById("record-toggle");
-      const recordButtonText = document.getElementById("record-button-text");
-      const recordStateNode = document.getElementById("record-state");
-      const renderPresetSelect = document.getElementById("render-preset");
-      const renderText = document.getElementById("render-text");
-      const generateButton = document.getElementById("generate-voice");
-      const recordedAudio = document.getElementById("recorded-audio");
-      const generatedAudio = document.getElementById("generated-audio");
-      const downloadLink = document.getElementById("download-link");
-      const progressPanel = document.getElementById("progress-panel");
-      const generationProgress = document.getElementById("generation-progress");
-      const progressMeta = document.getElementById("progress-meta");
+    <script type="module">
+      // @ts-check
+      /**
+       * @template {HTMLElement} T
+       * @param {string} selector
+       * @param {new () => T} elementType
+       * @returns {T}
+       */
+      function requireElement(selector, elementType) {
+        const element = document.querySelector(selector);
+        if (!(element instanceof elementType)) throw new Error(`Missing control ${selector}`);
+        return element;
+      }
 
-      let recorder;
-      let mediaStream;
-      let recordedBlob;
-      let recordedMimeType = "audio/webm";
-      let recordedAudioUrl = "";
-      let generatedAudioUrl = "";
-
-      const renderPresets = {
-        genesis: {
-          label: "Genesis",
-          filename: "genesis-in-your-voice.wav",
-          text: `Genesis 1:1-10, King James Version.
+      const statusNode = requireElement("#status", HTMLElement);
+      const recordButton = requireElement("#record-toggle", HTMLButtonElement);
+      const recordButtonText = requireElement("#record-button-text", HTMLElement);
+      const recordingTime = requireElement("#recording-time", HTMLElement);
+      const recordStateNode = requireElement("#record-state", HTMLElement);
+      const renderPresetSelect = requireElement("#render-preset", HTMLSelectElement);
+      const deliverySelect = requireElement("#delivery", HTMLSelectElement);
+      const renderText = requireElement("#render-text", HTMLElement);
+      const excerpt = requireElement(".excerpt", HTMLElement);
+      const generateButton = requireElement("#generate-voice", HTMLButtonElement);
+      const samplePlayback = requireElement("#sample-playback", HTMLElement);
+      const readingPlayback = requireElement("#reading-playback", HTMLElement);
+      const readingLabel = requireElement("#reading-label", HTMLElement);
+      const recordedAudio = requireElement("#recorded-audio", HTMLAudioElement);
+      const generatedAudio = requireElement("#generated-audio", HTMLAudioElement);
+      const downloadLink = requireElement("#download-link", HTMLAnchorElement);
+      const generationProgress = requireElement("#generation-progress", HTMLProgressElement);
+      /** @type {Record<string, string>} */
+      const passages = {
+        genesis: `Genesis 1:1-10, King James Version.
 In the beginning God created the heaven and the earth.
 And the earth was without form, and void; and darkness was upon the face of the deep.
 And the Spirit of God moved upon the face of the waters.
@@ -504,21 +492,13 @@ And God said, Let there be a firmament in the midst of the waters, and let it di
 And God made the firmament, and divided the waters which were under the firmament from the waters which were above the firmament: and it was so.
 And God called the firmament Heaven. And the evening and the morning were the second day.
 And God said, Let the waters under the heaven be gathered together unto one place, and let the dry land appear: and it was so.
-And God called the dry land Earth; and the gathering together of the waters called he Seas: and God saw that it was good.`
-        },
-        alice: {
-          label: "Alice in Wonderland",
-          filename: "alice-in-your-voice.wav",
-          text: `Alice's Adventures in Wonderland, Chapter I.
+And God called the dry land Earth; and the gathering together of the waters called he Seas: and God saw that it was good.`,
+        alice: `Alice's Adventures in Wonderland, Chapter I.
 Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do.
 Once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it.
 "And what is the use of a book," thought Alice, "without pictures or conversations?"
-So she was considering in her own mind, as well as she could, whether the pleasure of making a daisy-chain would be worth the trouble of getting up and picking the daisies.`
-        },
-        woods: {
-          label: "Dark Woods",
-          filename: "dark-woods-in-your-voice.wav",
-          text: `Stopping by Woods on a Snowy Evening, by Robert Frost.
+So she was considering in her own mind, as well as she could, whether the pleasure of making a daisy-chain would be worth the trouble of getting up and picking the daisies.`,
+        woods: `Stopping by Woods on a Snowy Evening, by Robert Frost.
 Whose woods these are I think I know.
 His house is in the village though;
 He will not see me stopping here
@@ -538,27 +518,174 @@ The woods are lovely, dark and deep,
 But I have promises to keep,
 And miles to go before I sleep,
 And miles to go before I sleep.`
-        }
       };
 
-      function setStatus(message, kind = "") {
+      const jobsPath = "/api/clone-jobs";
+      const pollIntervalMs = 1000;
+      const jobStates = {
+        queued: "SYNTHESIS_JOB_STATE_QUEUED",
+        running: "SYNTHESIS_JOB_STATE_RUNNING",
+        succeeded: "SYNTHESIS_JOB_STATE_SUCCEEDED",
+        failed: "SYNTHESIS_JOB_STATE_FAILED",
+      };
+      /** @typedef {{jobId:string, state:string, progressPercent:number, audioReady:boolean, errorMessage:string, errorCode:string}} CloneJob */
+      /** @type {MediaRecorder | null} */
+      let recorder = null;
+      /** @type {Blob | null} */
+      let recordedBlob = null;
+      let timerId = 0;
+
+      /** @param {string} message */
+      function setStatus(message, isError = false) {
         statusNode.textContent = message;
-        statusNode.className = kind ? `status ${kind}` : "status";
+        statusNode.classList.toggle("error", isError);
       }
 
-      function pickMimeType() {
-        const options = [
-          "audio/webm;codecs=opus",
-          "audio/webm",
-          "audio/mp4",
-          "audio/ogg;codecs=opus"
-        ];
-        return options.find((type) => window.MediaRecorder && MediaRecorder.isTypeSupported(type)) || "";
+      function updateExcerptEdge() {
+        const remaining = renderText.scrollHeight - renderText.clientHeight - renderText.scrollTop;
+        excerpt.classList.toggle("at-end", remaining <= 1);
       }
 
+      function displayPassage() {
+        renderText.textContent = passages[renderPresetSelect.value];
+        renderText.scrollTop = 0;
+        updateExcerptEdge();
+      }
+
+      renderPresetSelect.addEventListener("change", displayPassage);
+      for (const control of [renderPresetSelect, deliverySelect]) {
+        control.addEventListener("change", () => {
+          if (readingPlayback.hidden) return;
+          clearGeneratedPlayback();
+          setStatus("Generate a new reading with your recording.");
+        });
+      }
+      renderText.addEventListener("scroll", updateExcerptEdge);
+      const excerptObserver = new ResizeObserver(updateExcerptEdge);
+      excerptObserver.observe(renderText);
+      displayPassage();
+
+      /** @param {HTMLAudioElement} player */
+      function clearPlayer(player) {
+        player.pause();
+        if (player.src) URL.revokeObjectURL(player.src);
+        player.removeAttribute("src");
+        player.load();
+      }
+
+      function clearGeneratedPlayback() {
+        readingPlayback.hidden = true;
+        clearPlayer(generatedAudio);
+        downloadLink.removeAttribute("href");
+      }
+
+      /** @param {string} message */
+      function showRecordError(message) {
+        recordStateNode.textContent = message;
+        recordStateNode.classList.add("error");
+      }
+
+      /** @param {boolean} isRecording */
+      function setRecordingUi(isRecording) {
+        window.clearInterval(timerId);
+        recordButton.disabled = false;
+        recordButton.setAttribute("aria-pressed", String(isRecording));
+        recordButtonText.textContent = isRecording ? "Stop" : (recordedBlob ? "Record again" : "Record");
+        recordingTime.hidden = !isRecording;
+        generateButton.disabled = !recordedBlob || isRecording;
+        if (isRecording) {
+          const startTime = performance.now();
+          const updateTimer = () => {
+            const elapsed = Math.floor((performance.now() - startTime) / 1000);
+            recordingTime.textContent = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
+          };
+          updateTimer();
+          timerId = window.setInterval(updateTimer, 250);
+        }
+      }
+
+      /** @param {Blob[]} chunks @param {string} mimeType */
+      function finishRecording(chunks, mimeType) {
+        if (!recorder) throw new Error("Recording stopped without an active recorder.");
+        recorder.stream.getTracks().forEach(track => track.stop());
+        recorder = null;
+        if (chunks.length) {
+          recordedBlob = new Blob(chunks, { type: mimeType });
+          recordedAudio.src = URL.createObjectURL(recordedBlob);
+          recordedAudio.load();
+          samplePlayback.hidden = false;
+          setStatus("Generating sends your sample to Dictator.");
+        } else {
+          showRecordError("No audio captured. Please record again.");
+          setStatus("Record a sample to get started.");
+        }
+        setRecordingUi(false);
+      }
+
+      recordButton.addEventListener("click", async () => {
+        if (recorder) {
+          if (recorder.state === "inactive") return;
+          recordButton.disabled = true;
+          recorder.stop();
+          return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+          showRecordError("Open the demo in a browser with microphone access.");
+          return;
+        }
+        recordStateNode.classList.remove("error");
+        recordStateNode.textContent = "";
+        recordButton.disabled = true;
+        generateButton.disabled = true;
+        recordButtonText.textContent = "Allow mic access";
+        recordedAudio.pause();
+        generatedAudio.pause();
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]
+            .find(type => MediaRecorder.isTypeSupported(type));
+          if (!mimeType) throw new Error("This browser cannot record a supported audio format.");
+          /** @type {Blob[]} */
+          const chunks = [];
+          recorder = new MediaRecorder(stream, { mimeType });
+          recorder.addEventListener("dataavailable", event => {
+            if (event.data.size) chunks.push(event.data);
+          });
+          let captureFailed = false;
+          recorder.addEventListener("error", () => { captureFailed = true; });
+          recorder.addEventListener("stop", () => finishRecording(captureFailed ? [] : chunks, mimeType));
+          recorder.start();
+          recordedBlob = null;
+          samplePlayback.hidden = true;
+          clearPlayer(recordedAudio);
+          clearGeneratedPlayback();
+          setRecordingUi(true);
+          setStatus("Stop recording to generate your reading.");
+        } catch (error) {
+          stream?.getTracks().forEach(track => track.stop());
+          recorder = null;
+          setRecordingUi(false);
+          showRecordError(error instanceof Error && error.name === "NotAllowedError"
+            ? "Allow microphone access in your browser, then try again."
+            : `Couldn’t start recording. ${error instanceof Error ? error.message : String(error)}`);
+        }
+      });
+
+      window.addEventListener("pagehide", event => {
+        if (recorder?.state === "recording") recorder.stop();
+        if (!event.persisted) {
+          window.clearInterval(timerId);
+          excerptObserver.disconnect();
+          recorder?.stream.getTracks().forEach(track => track.stop());
+          clearPlayer(recordedAudio);
+          clearGeneratedPlayback();
+        }
+      });
+
+      /** @param {Blob} blob */
       async function blobToBase64(blob) {
-        const buffer = await blob.arrayBuffer();
-        const bytes = new Uint8Array(buffer);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
         const chunkSize = 0x8000;
         let binary = "";
         for (let index = 0; index < bytes.length; index += chunkSize) {
@@ -567,243 +694,90 @@ And miles to go before I sleep.`
         return btoa(binary);
       }
 
-      function currentRenderPreset() {
-        return renderPresets[renderPresetSelect.value] || renderPresets.genesis;
+      /** @param {string} url @param {RequestInit} [options] */
+      async function request(url, options = {}) {
+        const response = await fetch(url, options);
+        if (!response.ok) {
+          const detail = response.headers.get("Content-Type")?.includes("application/json")
+            ? (await response.json()).error
+            : `Dictator returned HTTP ${response.status}.`;
+          throw new Error(detail);
+        }
+        return response;
       }
 
-      function syncRenderPresetUi() {
-        renderText.value = currentRenderPreset().text;
+      /** @param {Response} response @returns {Promise<CloneJob>} */
+      async function readJob(response) {
+        const job = await response.json();
+        if (!job || typeof job.jobId !== "string" || !job.jobId || !Object.values(jobStates).includes(job.state)
+            || !Number.isFinite(job.progressPercent) || typeof job.audioReady !== "boolean") {
+          throw new Error("Dictator returned an invalid reading status.");
+        }
+        if (job.state === jobStates.failed) {
+          throw new Error(job.errorMessage || job.errorCode || "Dictator couldn’t generate this reading.");
+        }
+        return job;
       }
 
-      function parseDownloadFilename(response, fallbackFilename) {
-        const header = response.headers.get("Content-Disposition") || "";
-        const match = header.match(/filename="([^"]+)"/i);
-        return match ? match[1] : fallbackFilename;
+      /** @param {Blob} sample @param {string} preset @param {string} delivery */
+      async function createReading(sample, preset, delivery) {
+        const extension = sample.type.includes("ogg") ? "ogg" : sample.type.includes("mp4") ? "m4a" : "webm";
+        const response = await request(jobsPath, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            renderPreset: preset,
+            delivery,
+            audioFilename: `voice-sample.${extension}`,
+            audioMediaType: sample.type,
+            audioBase64: await blobToBase64(sample),
+          }),
+        });
+        let job = await readJob(response);
+        const jobPath = `${jobsPath}/${encodeURIComponent(job.jobId)}`;
+        while (job.state !== jobStates.succeeded || !job.audioReady) {
+          generationProgress.value = job.progressPercent;
+          setStatus(job.state === jobStates.queued ? "Waiting to start…" : "Creating your reading…");
+          await new Promise(resolve => window.setTimeout(resolve, pollIntervalMs));
+          job = await readJob(await request(jobPath));
+        }
+        generationProgress.value = 1;
+        setStatus("Loading your reading…");
+        const audioResponse = await request(`${jobPath}/audio?renderPreset=${encodeURIComponent(preset)}`);
+        const filename = audioResponse.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/i)?.[1];
+        const audio = await audioResponse.blob();
+        if (!filename || !audio.size || audio.type !== "audio/wav") {
+          throw new Error("Dictator returned an invalid WAV file.");
+        }
+        return { filename, audio };
       }
-
-      function setRecordingUi(isRecording) {
-        recordButton.classList.toggle("is-recording", isRecording);
-        recordButton.setAttribute("aria-pressed", isRecording ? "true" : "false");
-        recordButtonText.textContent = isRecording ? "Stop" : (recordedBlob ? "Record Again" : "Record");
-        recordStateNode.textContent = isRecording
-          ? "Recording now. Click the microphone again when you are done reading the sample."
-          : (recordedBlob
-            ? "Sample captured. You can record again for a stronger sample, or make the selected reading now."
-            : "Click the record button, read the sample slowly and clearly, then click the microphone to stop.");
-      }
-
-      function resetGenerationProgress() {
-        progressPanel.hidden = true;
-        generationProgress.value = 0;
-        progressMeta.textContent = "";
-      }
-
-      function clearGeneratedPlayback() {
-        generatedAudio.pause();
-        generatedAudio.removeAttribute("src");
-        generatedAudio.load();
-        if (generatedAudioUrl) {
-          URL.revokeObjectURL(generatedAudioUrl);
-          generatedAudioUrl = "";
-        }
-        downloadLink.removeAttribute("href");
-        downloadLink.hidden = true;
-      }
-
-      function showGenerationProgress(job, label) {
-        progressPanel.hidden = false;
-        const progressPercent = Number(job.progressPercent) || 0;
-        generationProgress.value = Math.max(0, Math.min(progressPercent, 1));
-        const totalChunks = Number(job.estimatedTotalChunks) || 0;
-        const completedChunks = Number(job.completedChunks) || 0;
-
-        if (job.state === "SYNTHESIS_JOB_STATE_QUEUED") {
-          progressMeta.textContent = "Queued on the Dictator backend.";
-          setStatus(`Queued ${label}. Waiting for a synthesis worker...`);
-          return;
-        }
-        if (job.state === "SYNTHESIS_JOB_STATE_RUNNING") {
-          if (totalChunks > 0 && completedChunks < totalChunks) {
-            progressMeta.textContent = `Completed ${completedChunks} of ${totalChunks} synthesis chunks.`;
-            setStatus(`Generating ${label}: chunk ${completedChunks + 1} of ${totalChunks}...`);
-            return;
-          }
-          if (totalChunks > 0) {
-            progressMeta.textContent = `All ${totalChunks} chunks generated. Finalizing audio...`;
-            setStatus(`Finalizing ${label}...`);
-            return;
-          }
-          progressMeta.textContent = "Preparing text chunks for synthesis.";
-          setStatus(`Preparing ${label}...`);
-          return;
-        }
-        if (job.state === "SYNTHESIS_JOB_STATE_SUCCEEDED") {
-          generationProgress.value = 1;
-          progressMeta.textContent = "Voice generation complete.";
-        }
-      }
-
-      function sleep(milliseconds) {
-        return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
-      }
-
-      async function pollCloneJob(jobId, selectedPreset) {
-        while (true) {
-          const response = await fetch(`/api/clone-jobs/${encodeURIComponent(jobId)}`);
-          if (!response.ok) {
-            let message = `Job status failed with HTTP ${response.status}.`;
-            try {
-              const errorPayload = await response.json();
-              if (errorPayload.error) {
-                message = errorPayload.error;
-              }
-            } catch (_) {
-              // Keep the fallback message.
-            }
-            throw new Error(message);
-          }
-          const job = await response.json();
-          showGenerationProgress(job, selectedPreset.label);
-          if (job.state === "SYNTHESIS_JOB_STATE_FAILED") {
-            throw new Error(job.errorMessage || job.errorCode || "Voice generation failed.");
-          }
-          if (job.state === "SYNTHESIS_JOB_STATE_SUCCEEDED" && job.audioReady) {
-            return job;
-          }
-          await sleep(1000);
-        }
-      }
-
-      renderPresetSelect.addEventListener("change", () => {
-        syncRenderPresetUi();
-        if (!recordedBlob) {
-          setStatus(`Selected ${currentRenderPreset().label}. Record a sample when ready.`);
-        }
-      });
-
-      syncRenderPresetUi();
-      setRecordingUi(false);
-      resetGenerationProgress();
-
-      recordButton.addEventListener("click", async () => {
-        if (recorder && recorder.state !== "inactive") {
-          recorder.stop();
-          return;
-        }
-        if (!navigator.mediaDevices || !window.MediaRecorder) {
-          setStatus("This browser cannot record audio. Use a recent Chromium, Firefox, or Safari release.", "error");
-          return;
-        }
-        try {
-          mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          const chunks = [];
-          const mimeType = pickMimeType();
-          recorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
-          recordedMimeType = recorder.mimeType || mimeType || "audio/webm";
-          recorder.addEventListener("dataavailable", (event) => {
-            if (event.data.size > 0) {
-              chunks.push(event.data);
-            }
-          });
-          recorder.addEventListener("stop", () => {
-            mediaStream.getTracks().forEach((track) => track.stop());
-            mediaStream = null;
-            recorder = null;
-            recordedBlob = new Blob(chunks, { type: recordedMimeType });
-            recordedAudioUrl = URL.createObjectURL(recordedBlob);
-            recordedAudio.src = recordedAudioUrl;
-            recordedAudio.load();
-            clearGeneratedPlayback();
-            generateButton.disabled = false;
-            setRecordingUi(false);
-            setStatus("Recording captured. Generate the selected reading when ready.", "ok");
-          });
-          recordedBlob = null;
-          generateButton.disabled = true;
-          recordedAudio.removeAttribute("src");
-          recorder.start();
-          setRecordingUi(true);
-          setStatus("Recording. Read the full sample in your natural voice for the strongest clone.");
-        } catch (error) {
-          recorder = null;
-          if (mediaStream) {
-            mediaStream.getTracks().forEach((track) => track.stop());
-          }
-          mediaStream = null;
-          setRecordingUi(false);
-          setStatus(error.message || "Microphone access failed.", "error");
-        }
-      });
 
       generateButton.addEventListener("click", async () => {
-        if (!recordedBlob) {
-          setStatus("Record a sample before generating the selected reading.", "error");
-          return;
-        }
+        if (!recordedBlob) return;
+        recordButton.disabled = true;
+        renderPresetSelect.disabled = true;
+        deliverySelect.disabled = true;
+        generateButton.disabled = true;
+        clearGeneratedPlayback();
+        generationProgress.value = 0;
+        generationProgress.hidden = false;
+        setStatus("Sending your sample…");
         try {
-          const selectedPreset = currentRenderPreset();
-          generateButton.disabled = true;
-          resetGenerationProgress();
-          clearGeneratedPlayback();
-          setStatus(`Uploading your sample to Dictator and queueing ${selectedPreset.label}...`);
-          const submitResponse = await fetch("/api/clone-jobs", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              renderPreset: renderPresetSelect.value,
-              audioFilename: `voice-sample.${recordedMimeType.includes("ogg") ? "ogg" : recordedMimeType.includes("mp4") ? "m4a" : "webm"}`,
-              audioMediaType: recordedMimeType,
-              audioBase64: await blobToBase64(recordedBlob)
-            })
-          });
-          if (!submitResponse.ok) {
-            let message = `Request failed with HTTP ${submitResponse.status}.`;
-            try {
-              const errorPayload = await submitResponse.json();
-              if (errorPayload.error) {
-                message = errorPayload.error;
-              }
-            } catch (_) {
-              // Preserve the fallback message.
-            }
-            throw new Error(message);
-          }
-          const submittedJob = await submitResponse.json();
-          showGenerationProgress(submittedJob, selectedPreset.label);
-          await pollCloneJob(submittedJob.jobId, selectedPreset);
-          setStatus(`Downloading ${selectedPreset.label}...`);
-          const response = await fetch(
-            `/api/clone-jobs/${encodeURIComponent(submittedJob.jobId)}/audio?renderPreset=${encodeURIComponent(renderPresetSelect.value)}`
-          );
-          if (!response.ok) {
-            let message = `Download failed with HTTP ${response.status}.`;
-            try {
-              const errorPayload = await response.json();
-              if (errorPayload.error) {
-                message = errorPayload.error;
-              }
-            } catch (_) {
-              // Keep the fallback message.
-            }
-            throw new Error(message);
-          }
-          const audioBlob = await response.blob();
-          if (generatedAudioUrl) {
-            URL.revokeObjectURL(generatedAudioUrl);
-          }
-          generatedAudioUrl = URL.createObjectURL(audioBlob);
-          const filename = parseDownloadFilename(response, selectedPreset.filename);
-          generatedAudio.src = generatedAudioUrl;
+          const { filename, audio } = await createReading(recordedBlob, renderPresetSelect.value, deliverySelect.value);
+          generatedAudio.src = URL.createObjectURL(audio);
           generatedAudio.load();
-          downloadLink.href = generatedAudioUrl;
+          downloadLink.href = generatedAudio.src;
           downloadLink.download = filename;
-          downloadLink.hidden = false;
-          setStatus(`${selectedPreset.label} is ready. Play it back or download the WAV.`, "ok");
+          readingLabel.textContent = renderPresetSelect.selectedOptions[0].text;
+          readingPlayback.hidden = false;
+          setStatus("Your reading is ready.");
         } catch (error) {
-          setStatus(error.message || "Generation failed.", "error");
+          setStatus(error instanceof Error ? error.message : String(error), true);
         } finally {
+          generationProgress.hidden = true;
+          recordButton.disabled = false;
+          renderPresetSelect.disabled = false;
+          deliverySelect.disabled = false;
           generateButton.disabled = false;
         }
       });

@@ -130,9 +130,11 @@ class VoiceServiceServicer(BaseServicer, voice_pb2_grpc.VoiceServiceServicer):
             return SynthesisTextFormat.PLAIN_TEXT
         if request.text_format == voice_pb2.SYNTHESIS_TEXT_FORMAT_SSML:
             return SynthesisTextFormat.SSML
+        if request.text_format == voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS:
+            return SynthesisTextFormat.HIGGS_CONTROL_TOKENS
         raise ValidationError(
             "dictator.grpc.voice.text_format_unsupported",
-            "text_format must be PLAIN_TEXT, SSML, or unspecified for auto-detection",
+            "text_format must be PLAIN_TEXT, SSML, HIGGS_CONTROL_TOKENS or unspecified",
         )
 
     def _resolve_speaker_transcript_text(self, request) -> str | None:

@@ -950,11 +950,11 @@ Format: `- [ ] [B042] (P1) {I007} Title`
   - Run the P003 listening corpus and confirm that all thresholds pass.
   - Run `make ci`.
 
+
 ## Planning
+*do not implement yet*
 
-Planning issues do not authorize implementation.
-
-- [x] [P001] (P1) Decide the license for Higgs TTS 3 use
+- [x] [P001] (P1) Decide the license for Higgs TTS 3 use.
   Goal:
   Record if Dictator can operate Higgs TTS 3, and under which conditions.
 
@@ -987,3 +987,22 @@ Planning issues do not authorize implementation.
   - Confirm that each token maps to the approved model revision.
   - Confirm that each invalid case maps to one error code.
   - Confirm that each listening limit has a number, unit, sample size, and scoring rule.
+- [ ] [P004] Record the license conditions for Higgs TTS 3 in Kamu and TellTale.
+  Goal:
+  P001 gives approval only for the personal work of the owner. Kamu and TellTale need a decision about customer access.
+
+  Requirements:
+  - Compare P001 with the license for the model in I001.
+  - Examine the supply of recorded stories to customers.
+  - Examine the generation of audio for one customer at a time.
+  - Include free access, paid access, standard voices and voice clones.
+  - Identify the necessary written agreements, credits and records of speaker consent.
+  - Keep the access limits in P001 until the owner receives written approval for a change.
+
+  Deliverables:
+  - Record the decision, scope, source, date and necessary conditions for each application in `.mprlab/HIGGS_TTS3_ADOPTION.md`.
+  - Give LLM Proxy and Creative Director the access conditions for each application.
+
+  Validation:
+  - Compare each decision with the applicable license text and written agreements.
+  - Make sure that customer access to Higgs is possible only with approval.
