@@ -220,6 +220,7 @@ class VoiceCloneWebHttpIntegrationTests(unittest.TestCase):
                 body=json.dumps(
                     {
                         "renderPreset": "alice",
+                        "delivery": "wonder",
                         "audioBase64": base64.b64encode(b"sample").decode("ascii"),
                         "audioFilename": "voice.webm",
                         "audioMediaType": "audio/webm",
@@ -248,6 +249,7 @@ class VoiceCloneWebHttpIntegrationTests(unittest.TestCase):
             connection.close()
 
         self.assertEqual(submitted_jobs[0]["dictator_url"], "dictator-grpc:50051")
+        self.assertEqual(submitted_jobs[0]["delivery"], "wonder")
         self.assertEqual(looked_up_jobs[0]["job_id"], "deadbeef")
         self.assertEqual(downloaded_jobs[0]["render_preset_id"], "alice")
 

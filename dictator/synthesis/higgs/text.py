@@ -25,7 +25,8 @@ _CLAUSE_END = re.compile(r"[,;:—](?=\s)|[、，；：]")
 
 def has_control_token(text: str) -> bool:
     """Tell whether the model can read a part of the text as a control token such as `<|emotion:anger|>`."""
-    return _CONTROL_TOKEN in clean(text)
+    normalized = clean(text)
+    return _CONTROL_TOKEN in normalized or "|>" in normalized
 
 
 def chunk_characters(language: str) -> int:

@@ -20,6 +20,7 @@ import grpc
 from dictator.audio.ffmpeg_ops import audio_to_wav
 from dictator.client.voice import SynthesisClient
 from dictator.speech.v1 import artifacts_pb2, artifacts_pb2_grpc, voice_pb2
+from dictator.synthesis.higgs.controls import controlled_chunks
 
 INDEX_HTML_PATH = Path(__file__).with_name("index.html")
 DEFAULT_HOST = "127.0.0.1"
@@ -32,11 +33,10 @@ DICTATOR_URL_ENV = "VOICE_CLONE_DICTATOR_URL"
 DICTATOR_AUTH_TOKEN_ENV = "DICTATOR_GRPC_AUTH_TOKEN"
 
 VOICE_SAMPLE_TEXT = (
-    "I grew up near a busy street, so even now I sleep best with a little noise in the distance. "
-    "My friends know I speak quickly when I am excited, slow down when I am serious, and laugh "
-    "before I finish the punch line. On cold mornings I want strong coffee, warm light, and ten "
-    "quiet minutes to think. If you know me well, you can hear the difference between my polite "
-    "voice, my tired voice, and the one I use when I am truly delighted."
+    "At the edge of the forest stood a little house with a blue door. "
+    "Every evening, an old woman left a bowl of milk on the step. "
+    "One night, someone knocked. “Who’s there?” she asked. "
+    "A tiny voice answered, “It’s me! I’ve come to return your bowl.”"
 )
 
 GENESIS_EXCERPT = """Genesis 1:1-10, King James Version.
@@ -137,6 +137,35 @@ class RenderPreset:
     label: str
     filename: str
     text: str
+
+
+@dataclass(frozen=True)
+class ReadingTarget:
+    text: str
+    text_format: int
+
+
+DEFAULT_DELIVERY = "natural"
+DELIVERY_CONTROLS = {
+    "warm": "<|emotion:affection|>",
+    "wonder": "<|emotion:awe|>",
+    "whisper": "<|style:whispering|>",
+    "slow": "<|prosody:speed_slow|>",
+}
+
+
+def reading_target(preset: RenderPreset, delivery: str) -> ReadingTarget:
+    """Apply a named delivery to the English passage. The reference always stays plain."""
+    if delivery == DEFAULT_DELIVERY:
+        return ReadingTarget(preset.text, voice_pb2.SYNTHESIS_TEXT_FORMAT_PLAIN_TEXT)
+    prefix = DELIVERY_CONTROLS.get(delivery)
+    if prefix is None:
+        raise ExampleRequestError("Unknown reading style.")
+    lines = controlled_chunks(DEFAULT_LANGUAGE_CODE, preset.text)
+    return ReadingTarget(
+        "\n".join(prefix + line.text for line in lines),
+        voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS,
+    )
 
 
 DEFAULT_RENDER_PRESET_ID = "genesis"
@@ -267,12 +296,14 @@ def synthesize_selected_reading(
     audio_filename: str,
     audio_media_type: str,
     render_preset_id: str = DEFAULT_RENDER_PRESET_ID,
+    delivery: str = DEFAULT_DELIVERY,
     language_code: str = DEFAULT_LANGUAGE_CODE,
     channel_factory: Callable[[str], grpc.Channel] = create_channel,
 ) -> VoiceCloneResult:
     if not audio_payload:
         raise ExampleRequestError("A recorded voice sample is required.")
     render_preset = resolve_render_preset(render_preset_id)
+    reading = reading_target(render_preset, delivery)
     target = parse_grpc_target(dictator_url)
     metadata = build_auth_metadata(auth_token)
     speaker_payload, speaker_filename, speaker_media_type = normalise_recorded_audio(
@@ -293,7 +324,8 @@ def synthesize_selected_reading(
         )
         synthesis_request_kwargs = {
             "speaker_artifact_id": source_artifact_id,
-            "text": render_preset.text,
+            "text": reading.text,
+            "text_format": reading.text_format,
             "language_code": language_code,
             "synthesis_engine": voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
             "speaker_transcript_text": VOICE_SAMPLE_TEXT,
@@ -321,12 +353,14 @@ def submit_selected_reading_job(
     audio_filename: str,
     audio_media_type: str,
     render_preset_id: str = DEFAULT_RENDER_PRESET_ID,
+    delivery: str = DEFAULT_DELIVERY,
     language_code: str = DEFAULT_LANGUAGE_CODE,
     channel_factory: Callable[[str], grpc.Channel] = create_channel,
 ) -> VoiceCloneJob:
     if not audio_payload:
         raise ExampleRequestError("A recorded voice sample is required.")
     render_preset = resolve_render_preset(render_preset_id)
+    reading = reading_target(render_preset, delivery)
     target = parse_grpc_target(dictator_url)
     metadata = build_auth_metadata(auth_token)
     speaker_payload, speaker_filename, speaker_media_type = normalise_recorded_audio(
@@ -347,7 +381,8 @@ def submit_selected_reading_job(
         )
         submitted = synthesis_client.submit_synthesize_job(
             speaker_artifact_id=source_artifact_id,
-            text=render_preset.text,
+            text=reading.text,
+            text_format=reading.text_format,
             language_code=language_code,
             synthesis_engine=voice_pb2.SYNTHESIS_ENGINE_HIGGS_TTS3,
             speaker_transcript_text=VOICE_SAMPLE_TEXT,
@@ -597,6 +632,7 @@ def build_handler(
                     "audio_filename": str(payload.get("audioFilename", "voice-sample.webm")),
                     "audio_media_type": str(payload.get("audioMediaType", "audio/webm")),
                     "render_preset_id": str(payload.get("renderPreset", DEFAULT_RENDER_PRESET_ID)),
+                    "delivery": str(payload.get("delivery", DEFAULT_DELIVERY)),
                     "language_code": str(payload.get("languageCode", DEFAULT_LANGUAGE_CODE))
                     or DEFAULT_LANGUAGE_CODE,
                 }

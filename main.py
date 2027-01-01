@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 import tempfile
 
-from dictator.synthesis.models import SynthesisEngine, SynthesisRequest
+from dictator.synthesis.models import SynthesisEngine, SynthesisRequest, SynthesisTextFormat
 from dictator.synthesis.text import clean, parse_length
 
 
@@ -27,7 +27,13 @@ def main() -> None:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--sample", required=True, help="reference WAV/MP3")
-    parser.add_argument("--text", required=True, help="UTF-8 plain-text file")
+    parser.add_argument("--text", required=True, help="UTF-8 passage file")
+    parser.add_argument(
+        "--text-format",
+        choices=(SynthesisTextFormat.PLAIN_TEXT.value, SynthesisTextFormat.HIGGS_CONTROL_TOKENS.value),
+        default=SynthesisTextFormat.PLAIN_TEXT.value,
+        help="format of the passage only (default: plain_text)",
+    )
     parser.add_argument("--output", required=True, help="destination WAV")
     parser.add_argument("--length", help="max duration (e.g. 3m or 180s)")
     parser.add_argument(
@@ -83,10 +89,10 @@ def main() -> None:
             raise RuntimeError(f"reference audio {ref_wav} is empty")
 
         raw_text = Path(args.text).read_text(encoding="utf-8")
-        clean_text = clean(raw_text)
-        check_higgs_tts3_text(clean_text)
-        check_higgs_tts3_transcript(args.sample_text)
+        text_format = SynthesisTextFormat(args.text_format)
         language = resolve_higgs_tts3_language(args.language)
+        check_higgs_tts3_text(raw_text, text_format, language)
+        check_higgs_tts3_transcript(args.sample_text)
         logging.info("engine: %s", SynthesisEngine.HIGGS_TTS3.value)
 
         runtime = SpeechExecutionRuntime(
@@ -97,7 +103,8 @@ def main() -> None:
             SynthesisRequest(
                 engine=SynthesisEngine.HIGGS_TTS3,
                 speaker_wav=ref_wav,
-                text=clean_text,
+                text=raw_text if text_format == SynthesisTextFormat.HIGGS_CONTROL_TOKENS else clean(raw_text),
+                text_format=text_format,
                 language_code=language,
                 cap_seconds=cap_seconds,
                 speaker_transcript_text=args.sample_text.strip(),

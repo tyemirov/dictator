@@ -224,6 +224,38 @@ class CliEntrypointsTests(unittest.TestCase):
                 self.assertEqual(request.speaker_transcript_text, "Reference sample transcript")
                 self.assertEqual(request.text, "One. Two?")
 
+    def test_main_preserves_controlled_target_lines_and_plain_reference(self):
+        import main
+        from dictator.runtime import ValidationError
+        from dictator.synthesis.models import SynthesisTextFormat
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "target.txt"
+            text = "Take a breath\n<|style:whispering|>“Follow me…”"
+            target.write_text(text, encoding="utf-8")
+            args = [
+                "main.py", "--sample", str(root / "sample.wav"), "--text", str(target),
+                "--sample-text", "Reference words.", "--output", str(root / "output.wav"),
+            ]
+            with (
+                patch("soundfile.info", return_value=types.SimpleNamespace(frames=24000, samplerate=24000)),
+                patch("dictator.runtime.SpeechExecutionRuntime") as runtime,
+                patch("dictator.synthesis.service.cleanup_synthesis_result"),
+                patch("sys.argv", args),
+            ):
+                with self.assertRaises(ValidationError):
+                    main.main()
+                runtime.assert_not_called()
+                args.extend(["--text-format", "higgs_control_tokens"])
+                service = runtime.return_value.get_synthesis_service.return_value
+                service.synthesise_text.return_value.wav_paths = ()
+                main.main()
+                request = service.synthesise_text.call_args.args[0]
+                self.assertEqual(request.text_format, SynthesisTextFormat.HIGGS_CONTROL_TOKENS)
+                self.assertEqual(request.text, text)
+                self.assertEqual(request.speaker_transcript_text, "Reference words.")
+
     def test_extract_main_handles_decline_success_and_empty_transcription(self):
         torch_stub = types.SimpleNamespace(
             backends=types.SimpleNamespace(

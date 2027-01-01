@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -292,6 +293,40 @@ class HiggsGrpcIntegrationTests(ControlledServerCase):
         self.assertEqual(job.state, voice_pb2.SYNTHESIS_JOB_STATE_SUCCEEDED)
         self.assertEqual(len(recorded(self.root, "starts")), 1)
         self.assertEqual(self.engine._leases, 0)
+
+    def test_controls_reach_only_the_target_and_timelines_keep_the_words(self):
+        sentences = ["<|emotion:awe|>“A star!”", "<|style:whispering|>Wait, <|prosody:pause|><|sfx:cough|>Ahem, go."]
+        expected = ["“A star!”", "Wait, Ahem, go."]
+        markup = " ".join(sentences)
+        options = dict(text_format=voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS, include_timeline=True)
+        response = self.synthesize(text=markup, **options)
+        self.assertEqual([segment.content for segment in response.timeline], expected)
+        artifact = self.store.write_artifact([markup.encode()], filename="reading.txt", media_type="text/plain")
+        job = self.job(text="", text_artifact_id=artifact.artifact_id, **options)
+        self.assertEqual(job.state, voice_pb2.SYNTHESIS_JOB_STATE_SUCCEEDED)
+        for result in (response, job):
+            timeline = json.loads(self.store.read_text(result.timeline_artifact_id))
+            self.assertEqual([segment["content"] for segment in timeline["textSegments"]], expected)
+            self.assertNotIn("<|", json.dumps(timeline))
+        requests = recorded(self.root, "requests")
+        self.assertEqual([request["input"] for request in requests], sentences * 2)
+        self.assertEqual({request["ref_text"] for request in requests}, {"Words of the speaker."})
+
+    def test_bad_controls_are_refused_before_a_job_or_model_starts(self):
+        for changes, code in (
+            ({"text": "A <|emotion:awe|>star!"}, "control_placement"),
+            ({"text": "<|emotion:wrong|>Speak."}, "control_unknown"),
+            ({"speaker_transcript_text": "<|style:whispering|>Read."}, "control_token_unsupported"),
+            ({"synthesis_engine": voice_pb2.SYNTHESIS_ENGINE_POCKET_TTS}, "control_format_unsupported"),
+        ):
+            request = self.request(text_format=voice_pb2.SYNTHESIS_TEXT_FORMAT_HIGGS_CONTROL_TOKENS, **changes)
+            for method in (self.voice.SynthesizeSpeech, self.voice.SubmitSynthesizeSpeechJob):
+                with self.subTest(changes=changes, method=method):
+                    self.assert_error(
+                        grpc.StatusCode.INVALID_ARGUMENT, f"dictator.synthesis.higgs_tts3.{code}",
+                        lambda: method(request, **self.options),
+                    )
+        self.assertEqual(recorded(self.root, "starts"), [])
 
     def test_the_retired_engine_and_invalid_input_are_refused(self):
         higgs = "dictator.synthesis.higgs_tts3"

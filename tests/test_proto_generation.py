@@ -10,30 +10,45 @@ from scripts import generate_grpc_stubs as generator
 
 
 class SpeechBindingTests(unittest.TestCase):
-    def test_missing_schema_commit_reports_the_fetch_command(self) -> None:
+    def test_check_entrypoint_reads_local_schema_files(self) -> None:
         with (
             patch.object(sys, "argv", ["generate_grpc_stubs.py", "--check"]),
-            patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "git")),
-            self.assertRaisesRegex(SystemExit, f"git fetch origin {generator.SCHEMA_COMMIT}"),
+            self.assertRaises(SystemExit) as exit_status,
         ):
             runpy.run_path(generator.__file__, run_name="__main__")
+        self.assertEqual(exit_status.exception.code, 0)
+
+    def test_missing_schema_directory_reports_its_path(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as workspace,
+            patch.object(generator, "SOURCE", Path(workspace)),
+            self.assertRaisesRegex(SystemExit, f"Missing Speech v1 schema directory: {workspace}/{generator.PACKAGE}"),
+        ):
+            generator.schema_names()
 
     def test_empty_schema_tree_is_rejected(self) -> None:
         with (
-            patch.object(sys, "argv", ["generate_grpc_stubs.py"]),
-            patch("subprocess.check_output", return_value=b"README.md\n"),
+            tempfile.TemporaryDirectory() as workspace,
+            patch.object(generator, "SOURCE", Path(workspace)),
             self.assertRaisesRegex(SystemExit, "No Speech v1 schemas"),
         ):
-            generator.main()
+            self.write_schema(Path(workspace), "README.md", b"no schema")
+            generator.schema_names()
+
+    def write_schema(self, directory: Path, name: str, source: bytes) -> None:
+        package = directory / generator.PACKAGE
+        package.mkdir(parents=True)
+        (package / name).write_bytes(source)
 
     def test_check_detects_drift_and_generation_repairs_only_bindings(self) -> None:
         schema = b'syntax = "proto3"; package dictator.speech.v1; message Voice { string name = 1; }'
         with (
             tempfile.TemporaryDirectory() as workspace,
             patch.object(generator, "OUTPUT", Path(workspace) / "bindings") as output,
-            patch("subprocess.check_output", side_effect=[b"voice.proto\n", schema] * 4),
+            patch.object(generator, "SOURCE", Path(workspace)),
             patch.object(sys, "argv", ["generate_grpc_stubs.py"]),
         ):
+            self.write_schema(Path(workspace), "voice.proto", schema)
             self.assertEqual(generator.main(), 0)
             expected = {path.name: path.read_bytes() for path in output.iterdir()}
             self.assertEqual(set(expected), {"voice_pb2.py", "voice_pb2_grpc.py"})
@@ -63,9 +78,10 @@ class SpeechBindingTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as workspace,
             patch.object(generator, "OUTPUT", Path(workspace)) as output,
             patch.object(sys, "argv", ["generate_grpc_stubs.py"]),
-            patch("subprocess.check_output", side_effect=[b"voice.proto\n", b"invalid"]),
+            patch.object(generator, "SOURCE", Path(workspace)),
             patch("subprocess.run", side_effect=subprocess.CalledProcessError(1, "protoc")),
         ):
+            self.write_schema(Path(workspace), "voice.proto", b"invalid")
             binding = output / "voice_pb2.py"
             binding.write_text("original")
             with self.assertRaises(subprocess.CalledProcessError):
